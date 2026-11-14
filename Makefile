@@ -95,6 +95,22 @@ LOCKFILES := packages/shared/package-lock.json apps/api/package-lock.json apps/w
 
 .DEFAULT_GOAL := help
 
+DEMO_COMPOSE = $(COMPOSE) -f docker-compose.yml -f docker-compose.demo.yml --profile demo
+.PHONY: demo-up demo-down
+
+## Isolated, fictional screenshot data. Requires make setup; never seeds the working database.
+demo-up:
+	$(COMPOSE) up -d --wait db redis shared
+	@exists=$$($(COMPOSE) exec -T db psql -U haulbook -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='haulbook_readme_demo'") || exit 1; \
+	[ "$$exists" = 1 ] || $(COMPOSE) exec -T db createdb -U haulbook haulbook_readme_demo
+	$(DEMO_COMPOSE) run --rm --no-deps api-demo npx prisma migrate deploy
+	$(DEMO_COMPOSE) up -d --wait api-demo web-demo
+	$(DEMO_COMPOSE) exec -T api-demo node scripts/seed-readme-demo.mjs
+
+demo-down:
+	$(DEMO_COMPOSE) stop api-demo web-demo
+	$(DEMO_COMPOSE) rm -f api-demo web-demo
+
 help:
 	@echo "$(BLUE)Haul Book - make targets$(NC)"
 	@echo ""
@@ -128,6 +144,7 @@ help:
 	@echo "  make lint-api     - eslint (also lint-web)"
 	@echo "  make format-api   - auto-format (also format-web)"
 	@echo "  make typecheck    - tsc --noEmit across shared/api/web"
+	@echo "  make demo-up / demo-down - Fictional README demo at http://localhost:13100"
 	@echo ""
 	@echo "$(GREEN)Docker$(NC)"
 	@echo "  make build-images - Build all images"

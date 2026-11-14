@@ -2,6 +2,15 @@
 
 Shipped work, newest first.
 
+## 2026-11-14 — Refreshed documentation and fictional screenshots
+- Updated README navigation, report/download descriptions, update/backup guidance and contributor links.
+- Refreshed the stack reference for stored CSVs, PDFs, fleet selection and the Reports tab.
+- Removed obsolete setup/sample/token reminders and completed Wialon/history checks from manual
+  tasks; consolidated external FuelTaxOnline and Windows checks whose completion is unconfirmed.
+- Roadmap now lists only the deferred PC Miler and fuel-purchase import placeholders.
+- Added an isolated, repeatable fictional demo and real browser screenshots for the README.
+- Made CLAUDE.md a pointer to the canonical AGENTS.md instructions instead of a stale duplicate.
+
 ## 2026-11-14 — Portable database backup and restore commands
 - `make backup` creates a uniquely named SQL snapshot in the Git-ignored `backup/` folder,
   publishing complete dumps only and preserving older backups.

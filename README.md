@@ -14,6 +14,9 @@ doesn't have to be retyped by hand.
 - It remembers your companies, trucks and each truck's last odometer reading, so the next month
   needs less typing. A **Companies** tab manages them, and a **History** tab logs every report
   converted (dates, odometers, miles), with a page per truck.
+- The **Reports** tab filters saved mileage by company, truck and reporting dates, with PDF,
+  mileage CSV and ProMiles CSV downloads. States are sorted alphabetically in new outputs.
+- Fleet exports support selecting and linking each truck independently, under one company.
 - If a company's files suddenly come from a different ELD system, it holds them and asks you
   first instead of importing silently.
 
@@ -40,11 +43,34 @@ available yet.
 
 **PC Miler — Coming soon.** Listed as a placeholder in the source menu; its importer is not built.
 
+## Screenshots
+
+These are actual app screens from an isolated demo database. All companies, trucks, contact
+details and mileage in these screenshots are fictional; no customer records were renamed or shown.
+
+### Dashboard — select trucks and review mileage
+
+![Dashboard with fictional fleet-truck selection and trip preview](docs/screenshots/dashboard.jpg)
+
+### Companies — manage saved companies and trucks
+
+![Companies list containing only fictional carriers](docs/screenshots/companies.jpg)
+
+### Reports — filter saved mileage and download PDF or CSV
+
+![Reports with fictional company mileage and download options](docs/screenshots/reports.jpg)
+
+### History — review conversions
+
+![Conversion history for fictional companies and trucks](docs/screenshots/history.jpg)
+
+To reproduce these screens, see [screenshot capture notes](docs/screenshots/README.md).
+
 ## Requirements
 
 The app itself always runs inside Docker containers, and you start and stop them with `make`. So
 your computer only needs three things: **Docker**, **make** and **git**. Node, npm, Postgres and
-Redis all live inside the containers. Allow about 4 GB of disk for the images.
+Redis all live inside the containers. Allow disk space for Docker images, your reports and backups.
 
 | | Docker | make + git | Run `make` from |
 |---|---|---|---|
@@ -115,8 +141,8 @@ commands.
 
 > **No administrator rights needed, except once for Docker Desktop.** Git, make and Haul Book all
 > install into your own user account. Only Docker Desktop has to be installed by an administrator,
-> because Windows requires it for the virtualization Docker uses. If `docker --version` already
-> works in a terminal, that's done and you can skip step 1.
+> because Windows requires it for the virtualization Docker uses. If Docker Desktop is already
+> installed and running, you can skip step 1.
 
 1. **Docker Desktop (administrator, once).** Whoever manages the PC installs Docker Desktop from
    [docs.docker.com/desktop/setup/install/windows-install](https://docs.docker.com/desktop/setup/install/windows-install/)
@@ -151,7 +177,7 @@ commands.
    it finds `make`. Check that all three tools answer:
 
    ```bash
-   docker --version && docker compose version && make --version
+   make --version && git --version
    ```
 
 4. **Get the project and start it.** Keep it in your user folder: creating folders directly on
@@ -294,8 +320,7 @@ path; your user folder is shared by default.
 4. **Convert & save.** The file is written to your output folder and saved in the database,
    including its state mileage. The **Reports** tab between Companies and History offers company,
    truck and reporting-date filters, monthly groups, trip totals, odometers and alphabetical state
-   mileage. Download the
-   selection as **PDF**, **Mileage CSV** (a state-by-state table), or **ProMiles CSV** (ready to
+   mileage. Download the selection as **PDF**, **Mileage CSV** (a state-by-state table), or **ProMiles CSV** (ready to
    import). Each converted report is also logged on the **History** tab.
 5. **Import into ProMiles.** In FuelTaxOnline, select that company as the customer, open
    **Import Data**, choose the file and upload it.
@@ -304,8 +329,9 @@ Output files are named `<Company>_unit-<N>_<YYYY-MM>.csv`, for example
 `ACME-TRUCKING-LLC_unit-22_2026-10.csv`. Several trucks or months look like
 `…_units-22-25_2026-10_to_2026-12.csv`. The unit #s are the ProMiles ones; when a truck's differs
 from its truck # in the source, both show: `ACME-TRUCKING-LLC_unit-2011_from-Volvo-01_2026-10.csv`.
-Files are never overwritten; a repeat gets `_2`, `_3` and so on. A ProMiles file is only ever deleted when you delete or convert again the input-folder
-file it came from (see below).
+Files are never overwritten; a repeat gets `_2`, `_3` and so on. The inbox API's explicit delete
+or reprocess operations can remove or replace outputs and history. Folder-management cards are
+not displayed in the current portal.
 
 ### Input folder (automatic conversion)
 
@@ -341,14 +367,6 @@ The **Companies** tab lists every saved company. Click a company to open its own
 (`/companies/<id>`) with its details, approved source and trucks. When a file is converted, its
 company and unit # are added automatically, whether they were read from the file or picked by you.
 
-The **Reports** tab has a company selector, an optional truck selector, From/Through dates and
-PDF/CSV downloads. Filter selections are retained in the URL for bookmarks and refresh.
-It includes company and state totals plus each truck's trips and state mileage. It uses the
-latest conversion of each truck and exact period, flags overlapping periods, and explains any
-older reports missing state detail. Only complete trips within the chosen dates are included.
-Existing CSVs still in the output folder are recovered into the database automatically;
-new downloads remain available even if their host file is removed. See [reporting rules](docs/reporting.md).
-
 - **Search** by company name, USDOT #, truck #, ProMiles unit #, VIN or plate.
 - **Every delete, merge or move asks first** in the app's own dialog, listing exactly what goes
   (the truck, its saved odometer, the ProMiles file, the history entry, …) and what stays.
@@ -375,12 +393,28 @@ new downloads remain available even if their host file is removed. See [reportin
 **Switching ELD providers:** a company has one approved source. Its first converted file
 approves that source (for example Wialon). If a file for that company later arrives from a different source (for example EZ Logs),
 it is **not converted automatically**:
-- a warning appears on the Dashboard: in the input folder card, or on the uploaded file;
+- a warning appears on the Dashboard's waiting-file form or the uploaded file;
 - the file waits until you click **Confirm**;
 - confirming converts it and makes the new source the approved one, **replacing** the old, so
   that company's later files from it convert on their own (and files from the old one now wait).
 
-You can also change the approved source on the Companies tab.
+You can also change the approved source on the company's detail page.
+
+### Reports tab
+
+Select a company, optionally a truck, and From/Through dates. Filters are retained in the URL
+for bookmarks and refresh. Trips are grouped by start month, with alphabetical state mileage.
+Download the selection as a PDF, mileage CSV or import-ready ProMiles CSV. The PDF includes
+company/state totals and truck detail; overlapping periods withhold aggregate totals.
+
+Reports use the latest conversion of each truck and exact period, flag overlapping periods,
+and disclose missing historical state detail. Only complete trips within the dates are included;
+partial periods are excluded rather than prorated. ProMiles export is unavailable for missing
+state snapshots, overlapping periods, or conflicting truck numbers.
+
+Existing CSVs still in the output folder are recovered into the database automatically.
+Database-backed downloads remain available even if their host files are removed.
+See [reporting rules](docs/reporting.md).
 
 ### History tab
 
@@ -463,8 +497,8 @@ For it to work unattended:
 - **Windows: `make setup` stops with "additional privileges requested: pass --allow=fs.read=…"**
   (or the help shows `033[0;34m`): this is a Docker build permission, not Windows admin rights,
   and your copy predates the fix. Run `git pull`, then `make setup` again; it's safe to re-run. If
-  you run `docker compose build` yourself instead of `make`, set `BUILDX_BAKE_ENTITLEMENTS_FS=0`
-  first.
+  the error persists, use `make rebuild`; the Makefile sets `BUILDX_BAKE_ENTITLEMENTS_FS=0`
+  for Git Bash automatically. Keep container commands behind make targets.
 - **Windows: `make: command not found` in Git Bash:** close Git Bash and open a new window after
   installing make. If it's still missing, run `winget install -e --id ezwinports.make` again.
 - **Windows: `docker` not found, or "cannot connect to the Docker daemon":** start Docker
@@ -498,18 +532,18 @@ scans the input folder · PostgreSQL 18 via Prisma 6 · Redis 7 · shared Zod co
 packages/shared/   HTTP contracts (Zod) + constants shared by the API and the portal
 apps/api/          NestJS API + worker: importers (one per source system), the ProMiles
                    writer, the saved company/unit list, the input folder
-apps/web/          Next.js portal (one page)
-docs/              File-format reference: docs/data-contracts.md
+apps/web/          Next.js portal: Dashboard, Companies, Reports, History and truck details
+docs/              Data contracts, reporting/backup references and fictional screenshots
 ```
 
 ### Contributing
 
 - **A new source system** needs a real sample export (one truck, one month, original file name).
   Open an issue with it, with company names and anything private removed. The steps to add an
-  importer are in [ROADMAP.md](ROADMAP.md) → "Source importers".
+  importer are in [AGENTS.md](AGENTS.md) → "Source importers". Only planned work goes in the roadmap.
 - Keep `make ci` green. A change to an input or output format updates
   [docs/data-contracts.md](docs/data-contracts.md) and adds a test fixture.
-- Agent and contributor rules are in [CLAUDE.md](CLAUDE.md). Planned work is in
+- Agent and contributor rules are in [AGENTS.md](AGENTS.md). Planned work is in
   [ROADMAP.md](ROADMAP.md) and shipped work in [CHANGELOG.md](CHANGELOG.md).
 
 ## License

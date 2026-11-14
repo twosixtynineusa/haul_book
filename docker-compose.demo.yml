@@ -1,0 +1,68 @@
+# Optional README demo. Uses existing dev images/dependency volumes after make setup.
+# No worker, no customer database, and no customer input/output mounts.
+services:
+  api-demo:
+    profiles: [demo]
+    image: haul_book-api
+    working_dir: /workspace/apps/api
+    command: [npm, run, start:dev]
+    ports: ["127.0.0.1:13000:3000"]
+    environment:
+      PORT: "3000"
+      NODE_ENV: development
+      DATABASE_URL: postgresql://haulbook:haulbook@db:5432/haulbook_readme_demo
+      REDIS_URL: redis://redis:6379/14
+      INPUT_PATH: /data/input
+      OUTPUT_PATH: /data/output
+      INPUT_DIR_LABEL: Demo inbox
+      OUTPUT_DIR_LABEL: Demo exports
+      OUTPUT_UID: ${HOST_UID:-1000}
+      OUTPUT_GID: ${HOST_GID:-1000}
+      TSC_WATCHFILE: DynamicPriorityPolling
+      TSC_WATCHDIRECTORY: DynamicPriorityPolling
+    volumes:
+      - .:/workspace
+      - shared_node_modules:/workspace/packages/shared/node_modules
+      - shared_dist:/workspace/packages/shared/dist
+      - api_node_modules:/workspace/apps/api/node_modules
+      - demo_api_dist:/workspace/apps/api/dist
+      - demo_input:/data/input
+      - demo_output:/data/output
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+  web-demo:
+    profiles: [demo]
+    image: haul_book-web
+    working_dir: /workspace/apps/web
+    command: [npm, run, dev]
+    ports: ["127.0.0.1:13100:3100"]
+    environment:
+      NODE_ENV: development
+      API_INTERNAL_URL: http://api-demo:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - .:/workspace
+      - shared_node_modules:/workspace/packages/shared/node_modules
+      - shared_dist:/workspace/packages/shared/dist
+      - web_node_modules:/workspace/apps/web/node_modules
+      - demo_web_next:/workspace/apps/web/.next
+    depends_on:
+      api-demo:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:3100/"]
+      interval: 5s
+      timeout: 30s
+      retries: 30
+      start_period: 15s
+
+volumes:
+  demo_api_dist:
+  demo_web_next:
+  demo_input:
+  demo_output:

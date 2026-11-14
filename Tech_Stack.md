@@ -4,6 +4,8 @@
 > changes. What the app does is in [README.md](README.md); file formats are in
 > [docs/data-contracts.md](docs/data-contracts.md).
 
+**Reviewed against the repository:** 2026-11-14.
+
 ## 0. Key decisions
 
 | Decision | Choice |
@@ -11,7 +13,7 @@
 | **Shape** | Next.js web portal + NestJS API + a NestJS **worker** (same image), sharing Zod contracts. Portal conversions are synchronous requests; the worker scans the watched input folder (`INPUT_DIR`). |
 | **Database** | **PostgreSQL 18** via **Prisma 6**: companies, trucks, inbox, conversion history and exact CSV snapshots (`stored_outputs`). New conversions are also written to `OUTPUT_DIR`; reports and downloads use saved database data. |
 | **Background jobs** | **BullMQ + Redis 7**: one job scheduler, `scan-input-folder`, every `INPUT_SCAN_SECONDS` (default 30 s), concurrency 1. |
-| **File storage** | Host folders bind-mounted into the containers: `OUTPUT_DIR` (ProMiles files to import) and `INPUT_DIR` (reports to convert). No object store. |
+| **File storage** | Host folders for input/archive/failed originals and new output CSVs. Exact CSV snapshots and state legs also live in Postgres; downloads and reports read saved data. SQL backups go in Git-ignored `backup/`. No object store. |
 | **Users / auth** | **None.** A single-user tool on the user's own computer (localhost); no login, no tenants, no roles. |
 | **Where it runs** | **Locally only, in Docker** (`make up`) on Linux, macOS or Windows. It is never deployed to a server: each user runs their own copy. |
 | **Security scanning** | **None** in `make ci` or CI (no npm audit, OSV-Scanner, Semgrep, Gitleaks, Trivy or Hadolint): it only runs locally and is open source. |
@@ -27,7 +29,8 @@ Three standalone npm packages, no workspaces. The apps consume the shared packag
 packages/shared/   @haulbook/shared: Zod HTTP contracts, types and constants
 apps/api/          @haulbook/api: NestJS HTTP API (main.ts) + worker (worker.ts), Prisma
 apps/web/          @haulbook/web: Next.js portal (Dashboard, Companies, Reports and History tabs)
-docs/              file-format reference (data contracts)
+apps/api/scripts/  fictional screenshot-demo seeder (container only)
+docs/              data contracts, reporting and backup references; fictional screenshots
 ```
 
 ## 2. Components and versions
@@ -44,6 +47,8 @@ docs/              file-format reference (data contracts)
 | Database | PostgreSQL (`postgres:18`) | 18 |
 | Queue | BullMQ on Redis (`redis:7-alpine`) | 5 on 7 |
 | CSV parsing | csv-parse | 7 |
+| Excel reading | In-house OLE2/BIFF8 cell-value reader; legacy `.xls` | No spreadsheet library; modern `.xlsx` layouts are not implemented |
+| PDF reports | PDFKit with embedded DejaVu Sans fonts | 0.17 |
 | Tests | Jest + supertest (api, including Postgres integration specs), Vitest (web) | 29, 4 |
 | Lint / format | ESLint 9 (+ typescript-eslint, eslint-config-next), Prettier 3, `.editorconfig` | |
 
@@ -73,6 +78,10 @@ The browser only talks to the web app: Next.js rewrites `/api/v1/*` to the API c
   - `make rebuild` after Dockerfile, compose or dependency changes;
   - `make lock` after editing a `package.json`;
   - `make migrate NAME=…` after editing the Prisma schema;
+  - `make update` pulls the tracked branch, rebuilds, applies migrations and starts the portal
+    when new commits exist (clients should track `origin/main`);
+  - `make backup` / `make restore` transfer database snapshots; restore is transactional and
+    leaves the portal stopped until migration/restart;
   - `make help` lists every target.
 - **Dev watchers poll** (`WATCHPACK_POLLING`, `TSC_WATCH*`) because Docker Desktop bind mounts
   drop file-system events. The input folder is scanned by polling for the same reason.
@@ -125,3 +134,31 @@ web build writes `.next`.
 `.env.example` is committed and `.env` is git-ignored; `make setup` creates `.env` from the
 example. `docker-compose.yml` maps it onto the containers' environment, which the API reads in
 one typed place (`apps/api/src/config/env.ts`). Settings: `OUTPUT_DIR`, `INPUT_DIR`, `INPUT_SCAN_SECONDS`, `WEB_PORT`, `API_PORT`, `DB_PORT`.
+
+## 8. Application and data boundaries
+
+- Dashboard: upload, detect, source/company/truck mapping, trip preview and save; watched files
+  needing input and rescan. Single-truck fields share a row; fleet files get per-truck include,
+  link and ProMiles controls. Sources are alphabetical; PC Miler is unavailable.
+- Companies and truck pages: details, approved source, odometer, add/edit/move/merge/delete.
+- Reports (`/reports`): company/truck/date filters, stored trips/state mileage, PDF, mileage CSV
+  and filtered ProMiles TRIPSUMMARY2 CSV. Legacy report URLs redirect to this tab.
+- History: original conversion activity and exact archived CSV downloads. Filtered reports use
+  the latest conversion per exact truck/period; missing state detail is never invented.
+- Fleet inbox progress persists in `truck_choices` and `completed_units`. Partial files stay
+  pending and cannot repeat completed trucks. One company per source file.
+- Output state codes are alphabetical within each trip. Mixed-quarter uploads warn; confirmed
+  dateless periods must stay in one quarter. Real readings retain their odometer precedence.
+
+## 9. Fictional screenshot environment
+
+After `make setup`, `make demo-up` starts the actual app at `http://localhost:13100` using
+`docker-compose.demo.yml`. API port: 13000. It uses `haulbook_readme_demo`, Redis database 14,
+separate input/output and build volumes, and fictional data created through the normal API.
+There is no demo worker. It does not restore, rename or edit the working database's companies.
+The seeder refuses any database URL outside that demo database. `make demo-down` removes only
+the two demo app containers. Demo data/volumes remain available for repeat captures.
+Stop the demo before the normal stack's down/rebuild/CI commands, since dependencies are shared.
+
+Screenshots in `docs/screenshots/` are real browser captures of that environment, not redacted
+customer screens. Capture instructions and provenance live in `docs/screenshots/README.md`.
