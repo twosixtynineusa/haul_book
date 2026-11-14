@@ -12,12 +12,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  SOURCE_FORMATS,
   sourceName,
   type Company,
   type Period,
   type SourceFile,
   type SourceFormatId,
+  type TruckChoices,
 } from '@haulbook/shared';
 import { formatBytes } from '@/lib/format';
 import {
@@ -31,10 +31,13 @@ import {
   shownValue,
   sourceSwitchText,
   unitOptions,
+  savedCompany,
   type SourceDraft,
 } from '@/lib/sources';
 import { Combobox } from './combobox';
 import { buttonClass, cx } from './ui';
+export { FormatSelect } from './source-format-select';
+import { FormatSelect } from './source-format-select';
 
 export const fieldClass = (missing: boolean, readOnly?: boolean) =>
   cx(
@@ -50,39 +53,6 @@ export function Found({ show, children }: { show: boolean; children: string | nu
     <span className="ml-1.5 rounded bg-success-bg px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-success">
       {children}
     </span>
-  );
-}
-
-/** The source format picker: every source, the placeholders marked "coming soon". */
-export function FormatSelect({
-  value,
-  empty,
-  invalid,
-  readOnly,
-  onChange,
-}: {
-  value: SourceFormatId | '';
-  /** The blank entry's text. */
-  empty: string;
-  invalid: boolean;
-  readOnly?: boolean;
-  onChange: (format: SourceFormatId | undefined) => void;
-}) {
-  return (
-    <select
-      value={value}
-      disabled={readOnly}
-      onChange={(e) => onChange((e.target.value || undefined) as SourceFormatId | undefined)}
-      className={cx(fieldClass(invalid, readOnly), 'mt-1')}
-    >
-      <option value="">{empty}</option>
-      {SOURCE_FORMATS.map((f) => (
-        <option key={f.id} value={f.id}>
-          {f.label}
-          {f.available ? '' : ' (coming soon)'}
-        </option>
-      ))}
-    </select>
   );
 }
 
@@ -247,6 +217,105 @@ export function ProMilesUnitFields({
   );
 }
 
+/** Every vehicle in a fleet export gets an independent destination and include control. */
+export function MultiTruckFields({
+  units,
+  choices = {},
+  promilesUnits,
+  companies,
+  company,
+  readOnly,
+  completed = [],
+  onChange,
+}: {
+  units: string[];
+  choices?: TruckChoices;
+  promilesUnits: Record<string, string>;
+  companies: Company[];
+  company: string;
+  readOnly?: boolean;
+  completed?: string[];
+  onChange: (patch: SourceDraft) => void;
+}) {
+  const saved = savedCompany(companies, company)?.trucks ?? [];
+  return (
+    <div className="mt-3 space-y-3 rounded-md border border-border p-3">
+      <p className="text-sm font-medium">Choose trucks to convert</p>
+      <p className="text-xs text-muted-foreground">
+        Select one or more trucks. Link each source truck to a saved truck, or type a new truck
+        number. Each truck keeps its own mileage.
+      </p>
+      {units.map((source) => {
+        const done = completed.includes(source);
+        const included = !done && choices[source]?.include !== false;
+        const target = choices[source]?.unit ?? source;
+        const existing = saved.find((truck) => truck.unit === target);
+        const value = promilesUnits[source] ?? existing?.promilesUnit ?? target;
+        return (
+          <div
+            key={source}
+            className="grid items-end gap-3 rounded-md bg-muted/30 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]"
+          >
+            <label className="flex items-center gap-2 self-center text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={included}
+                disabled={readOnly || done}
+                onChange={(event) =>
+                  onChange({
+                    truckChoices: {
+                      ...choices,
+                      [source]: { ...choices[source], include: event.target.checked },
+                    },
+                  })
+                }
+              />
+              <span>
+                Source truck {source}
+                {done && <span className="block text-xs text-success">Already converted</span>}
+              </span>
+            </label>
+            <label className="text-xs font-medium text-muted-foreground">
+              Link to truck #
+              <Combobox
+                value={target}
+                options={unitOptions(companies, company)}
+                readOnly={readOnly || !included}
+                placeholder="Pick a truck or type a new number"
+                onChange={(unit) => {
+                  const next = { ...promilesUnits };
+                  delete next[source];
+                  const destination = saved.find((truck) => truck.unit === unit);
+                  next[source] = destination?.promilesUnit ?? unit;
+                  onChange({
+                    truckChoices: { ...choices, [source]: { ...choices[source], unit } },
+                    promilesUnits: next,
+                  });
+                }}
+              />
+              <span className="mt-1 block text-[11px]">
+                {existing ? 'Saved truck' : 'New truck'}
+              </span>
+            </label>
+            <label className="text-xs font-medium text-muted-foreground">
+              ProMiles unit #
+              <input
+                value={value}
+                readOnly={readOnly || !included}
+                aria-label={`ProMiles unit # for source truck ${source}`}
+                className={fieldClass(included && !value.trim(), readOnly || !included)}
+                onChange={(event) =>
+                  onChange({ promilesUnits: { ...promilesUnits, [source]: event.target.value } })
+                }
+              />
+            </label>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** What a waiting file still needs, in words. */
 export function NeedsText({
   needs,
@@ -259,7 +328,7 @@ export function NeedsText({
   companyOptions: string[];
   unit: string;
 }) {
-  const shown = ['format', 'company', 'unit', 'period', 'promilesUnit'];
+  const shown = ['format', 'company', 'unit', 'period', 'promilesUnit', 'selection'];
   if (!shown.some((n) => needs.has(n))) return null;
   return (
     <p className="mt-2 text-xs text-warning">
@@ -273,6 +342,7 @@ export function NeedsText({
           : 'Pick or type the company these miles belong to. ')}
       {needs.has('unit') && 'The truck # isn’t in this file — pick or type it. '}
       {needs.has('period') && 'Enter the dates this report covers. '}
+      {needs.has('selection') && 'Select at least one truck to convert. '}
       {needs.has('promilesUnit') &&
         'A truck in it is new: confirm or change the unit # ProMiles knows it by.'}
     </p>
@@ -295,6 +365,7 @@ export function SourcesPanel({
   onChange,
   onRemove,
   onCompanyForAll,
+  completedTrucks = {},
 }: {
   files: File[];
   drafts: Record<string, SourceDraft>;
@@ -306,6 +377,7 @@ export function SourcesPanel({
   onChange: (key: string, patch: SourceDraft) => void;
   onRemove: (file: File) => void;
   onCompanyForAll: (company: string) => void;
+  completedTrucks?: Record<string, string[]>;
 }) {
   return (
     <div className="space-y-3">
@@ -314,9 +386,13 @@ export function SourcesPanel({
         const draft = drafts[key] ?? {};
         const source = sources?.[i]?.name === file.name ? sources[i] : undefined;
         const company = shownValue(draft.company, source?.company);
-        // A file with several trucks: their unit #s come from the file and can't be edited.
+        // Preserve source identifiers; destination truck controls are shown per vehicle below.
         const manyUnits = (source?.units.length ?? 0) > 1;
         const unit = manyUnits ? source!.units.join(', ') : shownValue(draft.unit, source?.unit);
+        const singleTruck = source?.units[0] ?? unit;
+        const inlineProMiles = !!source && !manyUnits && askedTrucks(source, draft).length > 0;
+        const proMilesValue =
+          draft.promilesUnits?.[singleTruck] ?? source?.promilesUnits[singleTruck] ?? singleTruck;
         const format = draft.format ?? source?.format ?? '';
         const needs = new Set(source?.needs ?? []);
         const period = draft.period ?? source?.period ?? { begin: '', end: '' };
@@ -365,7 +441,14 @@ export function SourcesPanel({
               )}
             </div>
 
-            <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,10rem)]">
+            <div
+              className={cx(
+                'mt-3 grid gap-3',
+                inlineProMiles
+                  ? 'sm:grid-cols-2 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,9rem)_minmax(0,9rem)]'
+                  : 'sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,10rem)]',
+              )}
+            >
               <label className="block text-xs font-medium text-muted-foreground">
                 Source format
                 <Found show={!!source?.formatDetected && !draft.format}>detected</Found>
@@ -416,32 +499,62 @@ export function SourcesPanel({
                 <Found show={!!source?.unitDetected && (manyUnits || draft.unit === undefined)}>
                   from file
                 </Found>
-                <Combobox
-                  className="mt-1"
-                  value={unit}
-                  options={unitOptions(companies, company)}
-                  readOnly={readOnly || manyUnits}
-                  invalid={needs.has('unit')}
-                  title={
-                    manyUnits ? 'Each truck in this file converts with its own truck #' : undefined
-                  }
-                  placeholder="e.g. 22"
-                  onChange={(value) => onChange(key, { unit: value })}
-                />
+                {manyUnits ? (
+                  <p className="mt-2 text-sm">Select and link trucks below.</p>
+                ) : (
+                  <Combobox
+                    className="mt-1"
+                    value={unit}
+                    options={unitOptions(companies, company)}
+                    readOnly={readOnly || manyUnits}
+                    invalid={needs.has('unit')}
+                    title={
+                      manyUnits
+                        ? 'Each truck in this file converts with its own truck #'
+                        : undefined
+                    }
+                    placeholder="e.g. 22"
+                    onChange={(value) => onChange(key, { unit: value })}
+                  />
+                )}
               </label>
+              {inlineProMiles && (
+                <label className="block text-xs font-medium text-muted-foreground">
+                  ProMiles unit #<Found show={!!source?.newTrucks.includes(singleTruck)}>new</Found>
+                  <input
+                    value={proMilesValue}
+                    readOnly={readOnly}
+                    placeholder={singleTruck}
+                    aria-label={`ProMiles unit # for truck ${singleTruck}`}
+                    className={cx(
+                      fieldClass(needs.has('promilesUnit') && !proMilesValue.trim(), readOnly),
+                      'mt-1',
+                    )}
+                    onChange={(event) =>
+                      onChange(key, {
+                        promilesUnits: {
+                          ...draft.promilesUnits,
+                          [singleTruck]: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              )}
             </div>
 
-            {source && (
-              <ProMilesUnitFields
-                trucks={askedTrucks(source, draft)}
-                values={{ ...source.promilesUnits, ...draft.promilesUnits }}
-                missing={needs.has('promilesUnit')}
+            {source && manyUnits ? (
+              <MultiTruckFields
+                units={source.units}
+                choices={draft.truckChoices ?? source.truckChoices}
+                promilesUnits={{ ...source.promilesUnits, ...draft.promilesUnits }}
+                companies={companies}
+                company={company}
                 readOnly={readOnly}
-                onChange={(truck, value) =>
-                  onChange(key, { promilesUnits: { ...draft.promilesUnits, [truck]: value } })
-                }
+                completed={completedTrucks[key]}
+                onChange={(patch) => onChange(key, patch)}
               />
-            )}
+            ) : null}
 
             {source && (source.period || needs.has('period')) && (
               <PeriodFields

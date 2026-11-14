@@ -504,6 +504,55 @@ describeDb('Inbox — watched input folder (Postgres integration)', () => {
     expect(fs.readdirSync(OUTPUT)).toHaveLength(2);
   });
 
+  it('converts fleet trucks independently, keeps the source pending, and never repeats completed trucks', async () => {
+    const name = '1794000000-trip_reports_detail_by_vehicle.csv';
+    await companies.record([
+      {
+        company: COMPANY,
+        units: ['007', '008'],
+        source: 'motive',
+        promilesUnits: { '007': '9007', '008': '9008' },
+      },
+    ]);
+    drop(name, fixture(name));
+    await settle();
+    const pending = (await inbox.list()).pending[0];
+    const first = await inbox.resolve(pending.id, {
+      company: COMPANY,
+      truckChoices: { 'Volvo 7': { unit: '007' }, '31': { include: false } },
+    });
+    expect(first).toMatchObject({
+      status: 'needs_input',
+      needs: ['selection'],
+      completedUnits: ['Volvo 7'],
+      archivedPath: null,
+    });
+    expect(first.outputs).toHaveLength(1);
+    expect(fs.existsSync(path.join(INPUT, name))).toBe(true);
+    expect((await prisma.conversion.findMany()).map((row) => row.unitNumber)).toEqual(['007']);
+    await inbox.scan();
+    expect(await prisma.conversion.count()).toBe(1);
+    drop('duplicate-fleet.csv', fixture(name));
+    expect(await settle()).toMatchObject({ duplicates: 1, converted: 0 });
+    const second = await inbox.resolve(pending.id, {
+      truckChoices: { 'Volvo 7': { unit: '007', include: true }, '31': { unit: '008' } },
+    });
+    expect(second).toMatchObject({ status: 'converted', completedUnits: ['Volvo 7', '31'] });
+    expect(second.outputs).toHaveLength(2);
+    expect(fs.existsSync(path.join(INPUT, name))).toBe(false);
+    expect((await prisma.conversion.findMany()).map((row) => row.unitNumber).sort()).toEqual([
+      '007',
+      '008',
+    ]);
+    expect((await companies.list()).companies[0].trucks.map((truck) => truck.unit).sort()).toEqual([
+      '007',
+      '008',
+    ]);
+    const rerun = await inbox.reprocess(pending.id);
+    expect(rerun.status).toBe('converted');
+    expect(await prisma.conversion.count()).toBe(2);
+  });
+
   it('converts a Motive file again only for the truck deleted since', async () => {
     const name = '1794000000-trip_reports_detail_by_vehicle.csv';
     await companies.record([{ company: COMPANY, units: ['Volvo 7', '31'], source: 'motive' }]);

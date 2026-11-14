@@ -17,7 +17,7 @@ export interface UploadedFile {
 /** Miles/km driven in one state during one trip period. */
 export interface Leg {
   state: string;
-  /** First entry into the state — legs are written in this order. */
+  /** First entry into the state; output legs are sorted by state code independently. */
   begin: Date;
   end: Date;
   distance: string;

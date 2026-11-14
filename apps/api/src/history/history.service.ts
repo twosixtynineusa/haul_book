@@ -13,13 +13,16 @@ import {
   type HistoryTrip,
   type SourceFormatId,
   type TruckDetail,
+  type MileageReportQuery,
+  type MileageReport,
 } from '@haulbook/shared';
 import type { z } from 'zod';
 import { sourceOf, toTruck } from '../companies/companies.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { env } from '../config/env';
 import { attachProMiles, parseProMilesCsv } from './promiles-snapshot';
-import { companyReportPdf, type ReportPeriod } from './company-report';
+import { companyReportPdf, selectReportTrips } from './company-report';
+import { mileageCsv } from './report-csv';
 
 /** One truck's part of one converted source report, as ConversionService hands it over. */
 export interface HistoryRecord {
@@ -78,14 +81,58 @@ export class HistoryService implements OnModuleInit {
   private readonly logger = new Logger(HistoryService.name);
   constructor(private readonly prisma: PrismaService) {}
 
-  async companyPdf(id: string, period: ReportPeriod): Promise<Buffer> {
+  private async reportSource(id: string, period: MileageReportQuery) {
     const company = await this.prisma.company.findUnique({ where: { id } });
     if (!company) throw new NotFoundException('No such company');
+    if (
+      period.truckId &&
+      !(await this.prisma.unit.findFirst({ where: { id: period.truckId, companyId: id } }))
+    )
+      throw new NotFoundException('No such truck in this company');
     const rows = await this.prisma.conversion.findMany({
-      where: { companyId: id },
+      where: { companyId: id, ...(period.truckId ? { unitId: period.truckId } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-    return companyReportPdf(company, rows.map(toEntry), period);
+    return { company, entries: rows.map(toEntry) };
+  }
+
+  async mileageReport(id: string, period: MileageReportQuery): Promise<MileageReport> {
+    const source = await this.reportSource(id, period);
+    const { trips, partial, overlap } = selectReportTrips(source.entries, period);
+    const entries = trips
+      .map(({ entry, trip }) => ({
+        ...entry,
+        id: `${entry.id}:${trip.beginDate}:${trip.endDate}`,
+        trips: [trip],
+        beginDate: trip.beginDate,
+        endDate: trip.endDate,
+        beginOdo: trip.beginOdo,
+        endOdo: trip.endOdo,
+        distance: trip.distance,
+        states: trip.states,
+      }))
+      .sort(
+        (a, b) =>
+          b.beginDate.localeCompare(a.beginDate) ||
+          a.unit.localeCompare(b.unit, 'en', { numeric: true }),
+      );
+    return {
+      company: source.company.name,
+      entries,
+      partial,
+      overlap,
+      missing: trips.filter(({ trip }) => !trip.promiles).length,
+    };
+  }
+
+  async companyPdf(id: string, period: MileageReportQuery): Promise<Buffer> {
+    const { company, entries } = await this.reportSource(id, period);
+    return companyReportPdf(company, entries, period);
+  }
+
+  async reportCsv(id: string, period: MileageReportQuery, promiles: boolean): Promise<string> {
+    const { entries } = await this.reportSource(id, period);
+    return mileageCsv(entries, period, promiles);
   }
 
   /** Recover existing exports once, without re-converting sources or changing odometers. */

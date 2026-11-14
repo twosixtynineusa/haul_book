@@ -2,6 +2,74 @@
 
 Shipped work, newest first.
 
+## 2026-11-14 — Portable database backup and restore commands
+- `make backup` creates a uniquely named SQL snapshot in the Git-ignored `backup/` folder,
+  publishing complete dumps only and preserving older backups.
+- `make restore` selects a backup (or accepts `FILE=...`), confirms replacement, stops app
+  processes and restores the schema/data in one transaction so SQL failures roll back.
+- Kept `db-backup`, `db-restore` and the legacy `F=...` argument compatible. Documented the
+  client-to-local workflow and the distinction between database CSV snapshots and source files.
+
+## 2026-11-14 — Dedicated Reports tab
+- Added Reports between Companies and History, with company, truck and reporting-date filters.
+  Mileage detail and PDF/mileage CSV/ProMiles CSV downloads now live in that tab.
+- Removed report sections and mileage summary tiles from company/truck detail pages.
+- Legacy company/truck report links redirect to Reports, retaining their scope and dates.
+  Download filters reset the truck on company changes and prevent stale results from exporting.
+
+## 2026-11-13 — Tighter source menu and PC Miler placeholder
+- Reduced source-menu width and the gap between provider names and report descriptions.
+- Added PC Miler alphabetically with an amber **(coming soon)** label; it is a disabled
+  placeholder and cannot detect or convert reports.
+
+## 2026-11-13 — Alphabetical source dropdowns
+- Import and approved-source dropdowns sort providers A–Z and align provider names on the left
+  with report descriptions on the right. Keyboard navigation and source confirmation remain supported.
+
+## 2026-11-13 — Compact single-truck import fields
+- Source, company, truck and new-truck ProMiles number share one row on wide screens;
+  the company field gives space to the ProMiles field. Narrow screens stack the controls.
+- Fleet imports retain their separate per-truck selection and linking rows.
+
+## 2026-11-13 — Select and link individual trucks in fleet imports
+- Fleet CSV/Excel imports show an include checkbox, saved/new truck selector and ProMiles unit
+  number for each source truck, under one company per file. Only selected trucks convert.
+- Saved odometers, ProMiles numbers and history follow the linked destination truck. Unknown
+  source keys and two source trucks mapped to one destination are refused.
+- Portal uploads can continue with remaining trucks. Inbox partial batches persist their choices
+  and progress, protect completed trucks from repeats, and archive after all trucks convert.
+- Added the `individual_truck_choices` migration and API/inbox/web regression coverage.
+
+## 2026-11-12 — Date-filtered report pages and downloads
+- Company/truck pages show compact recent summaries with links to dedicated report pages.
+- Report pages filter by reporting dates and group trips by month, with full state mileage.
+- PDF, mileage CSV and ProMiles CSV downloads use the same selected company/truck and dates,
+  backed by database snapshots. Filtered ProMiles exports preserve historical readings and refuse
+  missing detail, overlapping periods or conflicting truck numbers instead of guessing.
+- Reporting contract v2 documents date inclusion, export columns and scope; updated the stack
+  document to reflect database-stored CSVs.
+
+## 2026-11-12 — Report-focused company and truck pages
+- Removed input/output folder cards and pending-file controls from company and truck pages;
+  Dashboard behavior is unchanged.
+- Converted reports show trips openly with dates, odometers, totals and alphabetical state
+  mileage tiles, plus CSV downloads. Older reports clearly label unavailable state mileage.
+- Removed the company-list chevron; company names continue to open dedicated pages.
+
+## 2026-11-12 — Fuel purchases placeholder
+- Dashboard shows a Fuel purchases card marked **Coming soon**, with no upload action.
+- Deferred fuel conversion and removed the immediate request for fuel templates/samples from
+  MANUAL_TODO; the future converter remains on the roadmap.
+
+## 2026-11-12 — Alphabetical state output and quarter guard
+- Every new ProMiles CSV sorts state/province codes A–Z within each truck's trip, regardless
+  of source row order. Dates, mileage and odometers are preserved; existing archives are unchanged.
+- Preview and save warn when ready trips span multiple calendar quarters, including different
+  years, and advise against forcing them into a single ProMiles year/quarter. Conversion stays
+  available; manually entered periods must still stay within one quarter.
+- Updated output contract to v3, golden CSV fixtures, and ordering/date/quarter regression tests.
+- Fuel purchase import remains next, awaiting the official target template and first source export.
+
 ## 2026-11-12 — Company file views, database CSV archive and PDF reports
 - Removed the Input/Output folder cards from the Dashboard. File activity and saved downloads
   now live on the related company and truck pages; **Rescan input folder** remains at the top

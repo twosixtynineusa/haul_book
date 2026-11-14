@@ -18,6 +18,11 @@ import {
 import { company } from './test-helpers';
 
 describe('sources', () => {
+  it('preserves independent fleet selections and trims destination numbers', () => {
+    expect(
+      toChoices([{ truckChoices: { 'Volvo 7': { unit: ' 007 ' }, '31': { include: false } } }]),
+    ).toEqual([{ truckChoices: { 'Volvo 7': { unit: '007' }, '31': { include: false } } }]);
+  });
   it('sends only what the user set, trimmed', () => {
     expect(
       toChoices([

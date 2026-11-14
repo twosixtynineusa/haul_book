@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Loader2, RotateCcw, RefreshCw } from 'lucide-react';
+import { Download, Fuel, Loader2, RotateCcw, RefreshCw } from 'lucide-react';
 import {
   OdometerReadingSchema,
   type Company,
@@ -16,7 +16,7 @@ import { Dropzone } from './dropzone';
 import { InboxPending, useInbox } from './inbox-panel';
 import { ReviewTable } from './review-table';
 import { SourcesPanel } from './sources-panel';
-import { Alert, Button, Card, buttonClass } from './ui';
+import { Alert, Badge, Button, Card, buttonClass } from './ui';
 
 /** Wait this long after the last keystroke before re-checking the files. */
 const RECHECK_DELAY_MS = 350;
@@ -44,6 +44,7 @@ export function Portal() {
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState<string | null>(null);
   const [result, setResult] = useState<ConversionResult | null>(null);
+  const [completedTrucks, setCompletedTrucks] = useState<Record<string, string[]>>({});
 
   const refreshCompanies = useCallback(async () => {
     try {
@@ -63,14 +64,36 @@ export function Portal() {
   const inbox = useInbox(refreshAfterInbox);
 
   const choices = useMemo(
-    () => toChoices(files.map((f) => drafts[fileKey(f)] ?? {})),
-    [files, drafts],
+    () =>
+      toChoices(
+        files.map((f) => {
+          const key = fileKey(f);
+          const draft = drafts[key] ?? {};
+          const completed = completedTrucks[key] ?? [];
+          return completed.length
+            ? {
+                ...draft,
+                truckChoices: {
+                  ...draft.truckChoices,
+                  ...Object.fromEntries(
+                    completed.map((unit) => [
+                      unit,
+                      { ...draft.truckChoices?.[unit], include: false },
+                    ]),
+                  ),
+                },
+              }
+            : draft;
+        }),
+      ),
+    [files, drafts, completedTrucks],
   );
   const choicesKey = JSON.stringify(choices);
 
   // Re-check whenever the files or what the user set for them change (debounced
   // for typing). Odometers don't affect the check, so they never re-upload.
   useEffect(() => {
+    if (result) return;
     setConvertError(null);
     if (files.length === 0) {
       setPreview(null);
@@ -95,7 +118,7 @@ export function Portal() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [files, choicesKey]);
+  }, [files, choicesKey, result]);
 
   const invalidOdometers = useMemo(
     () =>
@@ -120,6 +143,9 @@ export function Portal() {
       const reset = {
         ...('company' in patch || 'format' in patch ? { confirmSource: undefined } : {}),
         ...('company' in patch || 'unit' in patch ? { promilesUnits: undefined } : {}),
+        ...('company' in patch || 'format' in patch
+          ? { truckChoices: undefined, promilesUnits: undefined }
+          : {}),
       };
       return { ...prev, [key]: { ...prev[key], ...reset, ...patch } };
     });
@@ -127,7 +153,10 @@ export function Portal() {
   const companyForAll = (company: string) =>
     setDrafts((prev) =>
       Object.fromEntries(
-        files.map((f) => [fileKey(f), { ...prev[fileKey(f)], company, promilesUnits: undefined }]),
+        files.map((f) => [
+          fileKey(f),
+          { ...prev[fileKey(f)], company, promilesUnits: undefined, truckChoices: undefined },
+        ]),
       ),
     );
 
@@ -136,6 +165,20 @@ export function Portal() {
     setConvertError(null);
     try {
       setResult(await convertFiles(files, choices, odometers));
+      setCompletedTrucks((previous) => {
+        const next = { ...previous };
+        preview?.files.forEach((source, i) => {
+          if (source.units.length < 2) return;
+          const key = fileKey(files[i]);
+          next[key] = [
+            ...new Set([
+              ...(previous[key] ?? []),
+              ...source.units.filter((unit) => choices[i]?.truckChoices?.[unit]?.include !== false),
+            ]),
+          ];
+        });
+        return next;
+      });
       void refreshCompanies();
     } catch (e) {
       setConvertError(errorText(e));
@@ -149,6 +192,37 @@ export function Portal() {
     setDrafts({});
     setRejected([]);
     setOdometers({});
+    setResult(null);
+    setCompletedTrucks({});
+  };
+
+  const remainingFiles = files.filter((file, i) =>
+    preview?.files[i]?.units.some((unit) => !(completedTrucks[fileKey(file)] ?? []).includes(unit)),
+  );
+  const convertRemaining = () => {
+    setDrafts((previous) => {
+      const next = { ...previous };
+      files.forEach((file, i) => {
+        const key = fileKey(file);
+        next[key] = {
+          ...previous[key],
+          truckChoices: Object.fromEntries(
+            (preview?.files[i]?.units ?? []).map((unit) => [
+              unit,
+              {
+                ...previous[key]?.truckChoices?.[unit],
+                include: !(completedTrucks[key] ?? []).includes(unit),
+              },
+            ]),
+          ),
+        };
+      });
+      return next;
+    });
+    setFiles(remainingFiles);
+    setPreview(null);
+    setOdometers({});
+    setChecking(true);
     setResult(null);
   };
 
@@ -211,6 +285,7 @@ export function Portal() {
                 onChange={updateDraft}
                 onRemove={(file) => setFiles(files.filter((f) => f !== file))}
                 onCompanyForAll={companyForAll}
+                completedTrucks={completedTrucks}
               />
               {previewError && (
                 <div className="mt-3">
@@ -332,11 +407,26 @@ export function Portal() {
                     <Button variant="secondary" onClick={startOver}>
                       <RotateCcw className="size-4" aria-hidden /> Convert more files
                     </Button>
+                    {remainingFiles.length > 0 && (
+                      <Button variant="secondary" onClick={convertRemaining}>
+                        Convert remaining trucks
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}
             </Card>
           )}
+          <Card
+            title="Fuel purchases"
+            icon={<Fuel className="size-4 text-muted-foreground" aria-hidden />}
+            action={<Badge>Coming soon</Badge>}
+          >
+            <p className="text-sm text-muted-foreground">
+              Convert fuel purchase reports into ProMiles imports. Fuel uploads aren&apos;t
+              available yet.
+            </p>
+          </Card>
         </div>
       </div>
     </>

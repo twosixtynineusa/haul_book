@@ -88,6 +88,22 @@ export const HistoryListSchema = z.object({
 });
 export type HistoryList = z.infer<typeof HistoryListSchema>;
 
+export const MileageReportQuerySchema = z.object({
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  truckId: z.string().min(1).optional(),
+}).refine((p) => !p.from || !p.to || p.from <= p.to, 'The end date must be on or after the start date');
+export type MileageReportQuery = z.infer<typeof MileageReportQuerySchema>;
+
+export const MileageReportSchema = z.object({
+  company: z.string(),
+  entries: z.array(HistoryEntrySchema),
+  partial: z.number().int(),
+  overlap: z.boolean(),
+  missing: z.number().int(),
+});
+export type MileageReport = z.infer<typeof MileageReportSchema>;
+
 export const HistoryQuerySchema = z.object({
   companyId: z.string().min(1).optional(),
   truckId: z.string().min(1).optional(),

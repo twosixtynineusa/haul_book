@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Building2, Loader2 } from 'lucide-react';
@@ -8,8 +8,6 @@ import { sourceName, type Company } from '@haulbook/shared';
 import { listCompanies } from '@/lib/api';
 import { formatDateTime, plural } from '@/lib/format';
 import { CompanyDetail } from './company-detail';
-import { CompanyFiles } from './company-files';
-import { CompanyReport } from './company-report';
 import { Alert, Button, Card, buttonClass } from './ui';
 
 /** A directly linkable company page, with the same edit, move and merge controls as before. */
@@ -18,7 +16,6 @@ export function CompanyPage({ id }: { id: string }) {
   const [companies, setCompanies] = useState<Company[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const refresh = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     let active = true;
@@ -75,7 +72,6 @@ export function CompanyPage({ id }: { id: string }) {
                 ` · Last converted ${formatDateTime(company.lastConvertedAt)}`}
             </p>
           </header>
-          <CompanyReport companyId={id} />
           <Card title="Company details & trucks">
             <CompanyDetail
               company={company}
@@ -86,7 +82,6 @@ export function CompanyPage({ id }: { id: string }) {
               onTruckMoved={(moved) => replace(moved.from, moved.into)}
             />
           </Card>
-          <CompanyFiles companyId={id} onUpdated={refresh} />
         </>
       )}
     </div>

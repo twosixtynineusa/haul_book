@@ -27,6 +27,7 @@ import {
   sourceSwitchText,
   toChoices,
   unitOptions,
+  savedCompany,
   type SourceDraft,
 } from '@/lib/sources';
 import { Combobox } from './combobox';
@@ -35,6 +36,7 @@ import {
   NeedsText,
   PeriodFields,
   ProMilesUnitFields,
+  MultiTruckFields,
   SourceSwitch,
 } from './sources-panel';
 import { Alert, Badge, Button, Card, cx, type Tone } from './ui';
@@ -131,22 +133,51 @@ export function useInbox(
 }
 
 /** What an input-folder file's form holds: the user's edits over what the row has. */
-export function entryValues(entry: InboxEntry, draft: SourceDraft) {
+export function entryValues(entry: InboxEntry, draft: SourceDraft, companies: Company[] = []) {
   const company = shownValue(draft.company, entry.company);
-  // A file with several trucks: their unit #s come from the file and can't be edited.
+  // Preserve source numbers while letting each vehicle link to a different saved truck.
   const manyUnits = entry.units.length > 1;
   const unit = manyUnits ? entry.units.join(', ') : shownValue(draft.unit, entry.unit);
   const format: SourceFormatId | '' = draft.format ?? entry.format ?? '';
   const period = draft.period ?? entry.period ?? { begin: '', end: '' };
   const needsPeriod = entry.needs.includes('period') || !!entry.period;
   // New trucks: their ProMiles unit #, offered as their own truck #.
+  const pending = entry.status === 'needs_input' || entry.status === 'failed';
+  const previousChoices = pending
+    ? entry.truckChoices
+    : Object.fromEntries(
+        Object.entries(entry.truckChoices ?? {}).map(([unit, value]) => [
+          unit,
+          { ...value, include: true },
+        ]),
+      );
+  const truckChoices = {
+    ...(draft.truckChoices ?? previousChoices),
+    ...Object.fromEntries(
+      (pending ? (entry.completedUnits ?? []) : []).map((unit) => [
+        unit,
+        { ...(draft.truckChoices ?? previousChoices)?.[unit], include: false },
+      ]),
+    ),
+  };
+  const selected = entry.units.filter((unit) => truckChoices[unit]?.include !== false);
   const promilesUnits = Object.fromEntries(
-    entry.newTrucks.map((t) => [t, draft.promilesUnits?.[t] ?? entry.promilesUnits[t] ?? t]),
+    (manyUnits ? selected : entry.newTrucks).map((t) => [
+      t,
+      draft.promilesUnits?.[t] ??
+        entry.promilesUnits[t] ??
+        savedCompany(companies, company)?.trucks.find(
+          (truck) => truck.unit === (truckChoices[t]?.unit ?? t),
+        )?.promilesUnit ??
+        truckChoices[t]?.unit ??
+        t,
+    ]),
   );
   const complete =
     !!company.trim() &&
     !!unit.trim() &&
     !!format &&
+    (!manyUnits || selected.length > 0) &&
     (!needsPeriod || (!!period.begin && !!period.end)) &&
     Object.values(promilesUnits).every((v) => !!v.trim());
   /** What to send: only what's set, a file's own truck #s left to the file. */
@@ -159,6 +190,7 @@ export function entryValues(entry: InboxEntry, draft: SourceDraft) {
         period: needsPeriod ? period : undefined,
         confirmSource,
         promilesUnits,
+        truckChoices: manyUnits ? truckChoices : undefined,
       },
     ])[0];
   return {
@@ -169,6 +201,7 @@ export function entryValues(entry: InboxEntry, draft: SourceDraft) {
     period,
     needsPeriod,
     promilesUnits,
+    truckChoices,
     complete,
     choice,
   };
@@ -189,10 +222,8 @@ export function EntryFields({
   narrow?: boolean;
   onChange: (patch: SourceDraft) => void;
 }) {
-  const { company, manyUnits, unit, format, period, needsPeriod, promilesUnits } = entryValues(
-    entry,
-    draft,
-  );
+  const { company, manyUnits, unit, format, period, needsPeriod, promilesUnits, truckChoices } =
+    entryValues(entry, draft, companies);
   const needs = new Set(entry.needs);
   return (
     <>
@@ -231,25 +262,53 @@ export function EntryFields({
         </label>
         <label className="block text-xs font-medium text-muted-foreground">
           {manyUnits ? `${entry.units.length} trucks (from file)` : 'Truck #'}
-          <Combobox
-            className="mt-1"
-            value={unit}
-            options={unitOptions(companies, company)}
-            readOnly={manyUnits}
-            invalid={needs.has('unit')}
-            placeholder="e.g. 22"
-            onChange={(value) => onChange({ unit: value })}
-          />
+          {manyUnits ? (
+            <p className="mt-2 text-sm">Select and link trucks below.</p>
+          ) : (
+            <Combobox
+              className="mt-1"
+              value={unit}
+              options={unitOptions(companies, company)}
+              readOnly={manyUnits}
+              invalid={needs.has('unit')}
+              placeholder="e.g. 22"
+              onChange={(value) => onChange({ unit: value })}
+            />
+          )}
         </label>
       </div>
-      <ProMilesUnitFields
-        trucks={entry.newTrucks}
-        values={promilesUnits}
-        missing={needs.has('promilesUnit')}
-        onChange={(truck, value) =>
-          onChange({ promilesUnits: { ...draft.promilesUnits, [truck]: value } })
-        }
-      />
+      {manyUnits ? (
+        <>
+          {!!entry.completedUnits?.length && (
+            <p className="mt-3 text-sm text-success">
+              {entry.completedUnits.length} trucks already converted. Select the remaining trucks
+              below, or set the file aside if you do not need them.
+            </p>
+          )}
+          <MultiTruckFields
+            units={entry.units}
+            choices={truckChoices}
+            promilesUnits={promilesUnits}
+            companies={companies}
+            company={company}
+            completed={
+              entry.status === 'needs_input' || entry.status === 'failed'
+                ? entry.completedUnits
+                : []
+            }
+            onChange={onChange}
+          />
+        </>
+      ) : (
+        <ProMilesUnitFields
+          trucks={entry.newTrucks}
+          values={promilesUnits}
+          missing={needs.has('promilesUnit')}
+          onChange={(truck, value) =>
+            onChange({ promilesUnits: { ...draft.promilesUnits, [truck]: value } })
+          }
+        />
+      )}
       {needsPeriod && (
         <PeriodFields
           value={period}
@@ -276,7 +335,7 @@ function PendingRow({
   const [error, setError] = useState<string | null>(null);
 
   const actionable = entry.status === 'needs_input' || entry.status === 'failed';
-  const { unit, complete, choice } = entryValues(entry, draft);
+  const { unit, complete, choice } = entryValues(entry, draft, companies);
   const needs = new Set(entry.needs);
 
   const run = async (action: () => Promise<unknown>) => {

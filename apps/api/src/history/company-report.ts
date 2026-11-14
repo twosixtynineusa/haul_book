@@ -185,7 +185,8 @@ export async function companyReportPdf(
     text(`Source: ${entry.sourceFile}\nExport: ${entry.outputFile}`, 8, false, '#64748b');
     if (trip.promiles) {
       row('State / province', entry.distanceUnit === 'M' ? 'Miles' : 'Kilometres', true);
-      for (const leg of trip.promiles.legs) row(leg.state, leg.distance);
+      for (const leg of [...trip.promiles.legs].sort((a, b) => a.state.localeCompare(b.state)))
+        row(leg.state, leg.distance);
     } else text('State detail unavailable for this older conversion.', 10, false, '#92400e');
     y += 20;
   }

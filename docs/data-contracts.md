@@ -24,6 +24,9 @@
 | 7 | Forza ELD "IFTA Mileage by State" (CSV) | read in | `importers/forza-eld.ts` |
 | 8 | Big Road "Vehicle Mileage" (.xls) | read in | `importers/big-road.ts` (+ `conversion/xls.ts`) |
 
+**PC Miler placeholder (2026-11-13):** `pc-miler` is registered with `available: false`.
+Its detector never matches files and conversion is refused. No external layout is defined yet.
+
 **Format detection:** each uploaded file is offered to every built importer's `detect()` (cheap
 header sniffing on the raw bytes). One match is used. Several (a layout two sources share) are
 settled by the company's approved source when it is one of them, else the user picks. No match:
@@ -33,7 +36,33 @@ name when the format carries them (Wialon: unit from the name, no company). Othe
 is the single saved company running the file's unit # (several: the user picks one of them), and
 the user types or picks from the saved lists what is still missing. A file with no dates of its
 own (Motive's distance summary or Big Road) also needs the period it covers from the user. A file may hold several trucks: each then converts as its own
-truck with the unit # the file gives it.
+truck with the unit # the file gives it, unless explicitly linked to a different saved/new truck
+using the fleet-selection contract below.
+
+### Fleet truck selection — v1 (2026-11-13)
+
+- `SourceChoice.truckChoices` is an optional record keyed by the **original truck number** in
+  the source file. Each value has optional `include` (default true) and `unit` (destination
+  truck number in the selected company; default original number). Example:
+  `{ "Volvo 7": { "unit": "007" }, "31": { "include": false } }`.
+- Applies to importers returning `SourceReport.trucks`, including fleet Excel exports.
+  One company per file. A file-level `unit` is still ignored for fleet reports.
+- Echo original numbers in `SourceFile.units` and choices in `SourceFile.truckChoices`.
+  Company lookup, saved readings, duplicate-period checks, output names and history use only
+  included destination trucks. Excluded trucks need no ProMiles confirmation and write nothing.
+- `promilesUnits` and `newTrucks` remain keyed by **source** number. A linked saved truck uses
+  its saved ProMiles number unless overridden; a new destination needs confirmation.
+- Unknown source keys and two included source trucks linked to one destination are refused.
+  Selecting none yields `needs: selection`; save is refused until a truck is selected.
+- Portal users may convert one or more trucks, then choose **Convert remaining trucks** without
+  re-uploading. Completed source trucks are excluded and disabled for that upload session.
+- Inbox rows persist `truck_choices` JSON and `completed_units` source numbers. A partial batch
+  writes selected trucks, accumulates output filenames, leaves the source in place, and waits
+  with `needs: selection`. Further resolves forcibly exclude completed source trucks. Archive
+  after all trucks convert; setting the file aside skips the rest. Duplicate copies are archived
+  while the original partial batch is pending. Explicit reprocessing resets batch progress.
+- Defaults preserve whole-file conversion when no choices are given. Version this contract and
+  add regression cases when mapping or partial-batch semantics change.
 
 **Watched input folder:** files dropped in `INPUT_DIR` go through the same detection and readers
 byte for byte. The only addition is where the company comes from: after the file's own company, a
@@ -52,7 +81,7 @@ The Companies tab shows it and sets it (a single choice; a new pick replaces the
 (`conversions`), one row per truck per source file: company, unit #, source, file names, the dates
 it covers, Begin/End odometer (null when the placeholder was used) and total miles, with each
 trip. Exact CSV snapshots, exported state-leg detail, recovery and company PDF rules are in
-[reporting.md](reporting.md) v1. It is internal to Haul Book, not an external contract: `GET /api/v1/history` and
+[reporting.md](reporting.md) v2. It is internal to Haul Book, not an external contract: `GET /api/v1/history` and
 `GET /api/v1/trucks/:id` (`packages/shared/src/contracts/history.ts`).
 
 ---
@@ -99,7 +128,13 @@ trip. Exact CSV snapshots, exported state-leg detail, recovery and company PDF r
 - **v1 (retired 2026-11-06):** a hand-edited comma CSV (`Unit#,Begin Date,End date,State,Toll
   Distance`) made from this report. It is no longer accepted; always upload the raw export.
 
-## 2. ProMiles TRIPSUMMARY2 import — v2  *(write out)*
+## 2. ProMiles TRIPSUMMARY2 import — v3  *(write out)*
+
+> **v3 (2026-11-12):** state/province legs are sorted alphabetically by their 2-letter
+> codes within each trip for every source. Trip dates, mileage and odometers are unchanged.
+> Preview and save warn when ready trips span multiple reporting quarters, including different
+> years or companies. This warning does not block conversion or alter the reporting periods.
+> Existing saved files are not rewritten; new conversions use v3 ordering.
 
 > **v2 (2026-11-11):** column A is the truck's **ProMiles unit #**, which can differ from the
 > truck # in the source (Motive's `Volvo 01` → `2011`), and the file name shows both when they
@@ -134,7 +169,12 @@ trip. Exact CSV snapshots, exported state-leg detail, recovery and company PDF r
 - **Hard rule found on import:** *"Rows A through I must have a value. Trip not saved."* — every
   trip row must have A–I filled, including **Begin Odo**. `1` is the placeholder ProMiles' own
   example uses and imports cleanly; a real start-of-period reading is better for reports.
-- **Leg order:** by first entry into each state (approximates the route).
+- **Leg order:** alphabetical by 2-letter state/province code within each trip. Source leg
+  dates still determine the earliest start and latest end when no explicit period is provided.
+- **Quarter guard:** collect all calendar quarters covered by ready trips in the upload. When
+  more than one occurs, show their year/quarter labels and warn against forcing all trips into
+  a single year/quarter in ProMiles. The existing single-quarter rule for user-entered periods
+  remains enforced. The guard is advisory, not an acknowledgement or conversion block.
 - **Output file name:** company name + unit # + period:
   `<Company>_unit-<N>_<YYYY-MM>.csv`, e.g. `ACME-TRUCKING-LLC_unit-22_2026-10.csv`.
   Several months: `…_2026-10_to_2026-12.csv`; several trucks: `units-22-25-30` or `N-units`.

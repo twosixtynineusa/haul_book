@@ -7,10 +7,8 @@ import { ArrowLeft, ArrowRightLeft, Building2, FileUp, Loader2, Pencil, Truck } 
 import { sourceName, type Company, type TruckDetail, type TruckMoved } from '@haulbook/shared';
 import { getTruck, listCompanies, updateTruck } from '@/lib/api';
 import { formatIsoDate, truckChanges, truckDraft, type TruckDraft } from '@/lib/companies';
-import { formatDateTime, formatDistance, plural } from '@/lib/format';
-import { formatOdo, historyTotals, rangeText } from '@/lib/history';
-import { HistoryTable } from './history-table';
-import { CompanyFiles } from './company-files';
+import { formatDateTime } from '@/lib/format';
+import { formatOdo } from '@/lib/history';
 import { MoveTruck } from './move-truck';
 import { fieldClass } from './sources-panel';
 import { Alert, Button, Card, buttonClass, cx } from './ui';
@@ -20,16 +18,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     <div>
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 text-sm">{children}</dd>
-    </div>
-  );
-}
-
-function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="rounded-lg border border-border px-4 py-3">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-1 text-lg font-semibold tabular-nums">{value}</p>
-      {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
     </div>
   );
 }
@@ -46,8 +34,7 @@ const EDIT_FIELDS: [keyof TruckDraft, string, object?][] = [
 
 /**
  * One truck (the unit # links on the Companies and History tabs open it): its company and
- * approved source, its details and saved odometer (editable here), what its converted
- * reports add up to, and every one of them.
+ * approved source, details and editable saved odometer. Mileage reporting lives in Reports.
  */
 export function TruckPage({ id }: { id: string }) {
   const [detail, setDetail] = useState<TruckDetail | null>(null);
@@ -94,9 +81,7 @@ export function TruckPage({ id }: { id: string }) {
     );
   }
 
-  const { company, truck, history } = detail;
-  const totals = historyTotals(history);
-  const latest = history.find((h) => h.endOdo !== null);
+  const { company, truck } = detail;
 
   const startEdit = () => {
     setDraft(truckDraft(truck));
@@ -280,32 +265,6 @@ export function TruckPage({ id }: { id: string }) {
             </dl>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-4">
-            <Tile label="Reports converted" value={String(totals.reports)} />
-            <Tile
-              label="Total distance"
-              value={
-                totals.km > 0 && totals.miles === 0
-                  ? formatDistance(totals.km, 'K')
-                  : formatDistance(totals.miles, 'M')
-              }
-              sub={
-                totals.km > 0 && totals.miles > 0
-                  ? `+ ${formatDistance(totals.km, 'K')}`
-                  : undefined
-              }
-            />
-            <Tile
-              label="Dates covered"
-              value={totals.from && totals.to ? rangeText(totals.from, totals.to) : '—'}
-            />
-            <Tile
-              label="Latest end odometer"
-              value={latest ? formatOdo(latest.endOdo) : '—'}
-              sub={latest ? `end of ${formatIsoDate(latest.endDate)}` : undefined}
-            />
-          </div>
-
           <div className="flex flex-wrap gap-2">
             <Link href="/" className={buttonClass('secondary')}>
               <FileUp className="size-4" aria-hidden /> Convert a report
@@ -315,27 +274,6 @@ export function TruckPage({ id }: { id: string }) {
             </Link>
           </div>
         </div>
-      </Card>
-
-      <CompanyFiles
-        key={`${company.id}:${truck.id}`}
-        companyId={company.id}
-        truckId={truck.id}
-        onUpdated={load}
-      />
-      <Card
-        title="Converted reports"
-        action={
-          <span className="text-xs text-muted-foreground">{plural(history.length, 'report')}</span>
-        }
-      >
-        {history.length === 0 ? (
-          <p className="py-4 text-center text-sm text-muted-foreground">
-            Nothing converted for this truck yet.
-          </p>
-        ) : (
-          <HistoryTable entries={history} showTruck={false} />
-        )}
       </Card>
     </div>
   );

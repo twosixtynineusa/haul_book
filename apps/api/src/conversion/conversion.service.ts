@@ -330,6 +330,7 @@ export class ConversionService implements OnModuleInit {
         unit: choice.unit?.trim() ?? null,
         unitDetected: false,
         units: [],
+        ...(choice.truckChoices ? { truckChoices: choice.truckChoices } : {}),
         period: null,
         suggestedPeriod: null,
         promilesUnits: {},
@@ -427,15 +428,19 @@ export class ConversionService implements OnModuleInit {
     const ready: ReadyReport[] = [];
     for (const [i, s] of sources.entries()) {
       const read = reads[i];
-      if (!read || s.needs.length > 0) continue;
+      if (!read || s.needs.length > 0 || s.error) continue;
       warnings.push(...read.warnings);
       const trucks = read.report.trucks
-        ? read.report.trucks.filter((t) => !onlyUnits || onlyUnits.includes(t.unit))
+        ? read.report.trucks.filter(
+            (t) =>
+              s.truckChoices?.[t.unit]?.include !== false &&
+              (!onlyUnits || onlyUnits.includes(s.truckChoices?.[t.unit]?.unit ?? t.unit)),
+          )
         : [{ unit: s.unit!, trips: read.report.trips }];
       for (const truck of trucks) {
         ready.push({
           company: s.company!,
-          unit: truck.unit,
+          unit: s.truckChoices?.[truck.unit]?.unit ?? truck.unit,
           promilesUnit: s.promilesUnits[truck.unit] ?? truck.unit,
           sourceFile: s.name,
           format: s.format!,
@@ -483,6 +488,19 @@ export class ConversionService implements OnModuleInit {
       source.units = report.trucks.map((t) => t.unit);
       source.unit = null;
       source.unitDetected = true;
+      const unknown = Object.keys(choice.truckChoices ?? {}).filter(
+        (unit) => !source.units.includes(unit),
+      );
+      const selected = source.units.filter(
+        (unit) => choice.truckChoices?.[unit]?.include !== false,
+      );
+      const targets = selected.map((unit) => choice.truckChoices?.[unit]?.unit ?? unit);
+      if (unknown.length)
+        source.error = `Truck choices refer to trucks not in this file: ${unknown.join(', ')}`;
+      else if (new Set(targets).size !== targets.length)
+        source.error =
+          'Each source truck must link to a different truck. Two trucks cannot be combined into one.';
+      else if (!selected.length) source.needs.push('selection');
     } else if (!source.unit && report.detectedUnit) {
       source.unit = report.detectedUnit;
       source.unitDetected = true;
@@ -523,25 +541,28 @@ export class ConversionService implements OnModuleInit {
     for (const [i, s] of sources.entries()) {
       if (!open.includes(s)) continue;
       const units = (s.units.length > 0 ? s.units : s.unit ? [s.unit] : []).filter(
-        (u) => !onlyUnits || onlyUnits.includes(u),
+        (u) =>
+          s.truckChoices?.[u]?.include !== false &&
+          (!onlyUnits || onlyUnits.includes(s.truckChoices?.[u]?.unit ?? u)),
       );
       const own = new Map((saved.get(companyKey(s.company!)) ?? []).map((t) => [t.unit, t]));
       const entered = choices[i]?.promilesUnits ?? {};
       const used = takenBy(s.company!);
       const clashes: string[] = [];
       for (const unit of units) {
-        const truck = own.get(unit);
-        const promiles = entered[unit]?.trim() || (truck ? promilesUnitOf(truck) : unit);
+        const target = s.truckChoices?.[unit]?.unit ?? unit;
+        const truck = own.get(target);
+        const promiles = entered[unit]?.trim() || (truck ? promilesUnitOf(truck) : target);
         s.promilesUnits[unit] = promiles;
         if (!entered[unit] && !truck) s.newTrucks.push(unit);
         const holder = used.get(promiles);
-        if (holder !== undefined && holder !== unit) {
+        if (holder !== undefined && holder !== target) {
           clashes.push(`${promiles} is already truck ${holder}'s`);
           if (!s.newTrucks.includes(unit)) s.newTrucks.push(unit);
         } else {
           // This truck's old ProMiles unit # is free again.
-          for (const [p, u] of used) if (u === unit) used.delete(p);
-          used.set(promiles, unit);
+          for (const [p, u] of used) if (u === target) used.delete(p);
+          used.set(promiles, target);
         }
       }
       if (s.newTrucks.length > 0) s.needs.push('promilesUnit');
@@ -576,7 +597,10 @@ export class ConversionService implements OnModuleInit {
    * several → the user picks among them.
    */
   private async fromUnits(sources: SourceFile[]): Promise<void> {
-    const unitsOf = (s: SourceFile) => (s.units.length > 0 ? s.units : s.unit ? [s.unit] : []);
+    const unitsOf = (s: SourceFile) =>
+      (s.units.length > 0 ? s.units : s.unit ? [s.unit] : [])
+        .filter((unit) => s.truckChoices?.[unit]?.include !== false)
+        .map((unit) => s.truckChoices?.[unit]?.unit ?? unit);
     const open = sources.filter((s) => !s.company && !s.error && unitsOf(s).length > 0);
     if (open.length === 0) return;
     const owners = await this.companies.ownersOfUnits(open.flatMap(unitsOf));
@@ -637,6 +661,7 @@ const NEED_TEXT: Record<SourceNeed, string> = {
   period: 'enter the dates it covers',
   source: "confirm converting it from a source other than the company's approved one",
   promilesUnit: 'confirm the unit # ProMiles gets for each new truck',
+  selection: 'select at least one truck to convert',
 };
 
 /** One readable 400 message for everything blocking a conversion. */

@@ -119,6 +119,10 @@ model InboxFile {
   companyOptions String[]    @default([]) @map("company_options")
   /// The ProMiles unit # entered per truck (source unit # → ProMiles unit #).
   promilesUnits  Json        @default("{}") @map("promiles_units")
+  /// Per source truck: include in this batch and the saved/new destination truck number.
+  truckChoices   Json        @default("{}") @map("truck_choices")
+  /// Source truck numbers already converted while this file waits for remaining trucks.
+  completedUnits String[]    @default([]) @map("completed_units")
   /// When needs = promilesUnit: the file's trucks not saved yet (or clashing), to confirm.
   newTrucks      String[]    @default([]) @map("new_trucks")
   /// The user confirmed converting from a format other than the company's approved one.

@@ -31,7 +31,7 @@ function RecentRow({
   const [draft, setDraft] = useState<SourceDraft>({});
   const [busy, setBusy] = useState<'again' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { complete, choice } = entryValues(entry, draft);
+  const { complete, choice } = entryValues(entry, draft, companies);
   const confirm = useConfirm();
   // Converting again needs the source it was converted from.
   const canRedo = !!entry.archivedPath;

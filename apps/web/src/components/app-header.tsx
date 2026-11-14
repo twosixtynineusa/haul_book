@@ -2,18 +2,18 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Building2, History, LayoutDashboard, Truck } from 'lucide-react';
+import { Building2, FileBarChart, History, LayoutDashboard, Truck } from 'lucide-react';
 import { APP_NAME } from '@haulbook/shared';
 import { cx } from './ui';
 
 const TABS = [
   { href: '/', label: 'Dashboard', Icon: LayoutDashboard },
   { href: '/companies', label: 'Companies', Icon: Building2 },
+  { href: '/reports', label: 'Reports', Icon: FileBarChart },
   { href: '/history', label: 'History', Icon: History },
 ] as const;
 
-/** App title + the tabs: Dashboard (convert, input folder), Companies (a truck's page sits
- * under it) and History. */
+/** Primary navigation: Dashboard, Companies (including truck details), Reports and History. */
 export function AppHeader() {
   const pathname = usePathname();
   return (
@@ -29,7 +29,10 @@ export function AppHeader() {
           </p>
         </div>
       </div>
-      <nav className="flex gap-1 rounded-lg bg-muted p-1 sm:ml-auto" aria-label="Sections">
+      <nav
+        className="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1 sm:ml-auto"
+        aria-label="Sections"
+      >
         {TABS.map(({ href, label, Icon }) => {
           const active =
             href === '/'

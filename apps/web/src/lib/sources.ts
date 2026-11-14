@@ -7,6 +7,7 @@ import {
   type SourceChoice,
   type SourceFile,
   type SourceFormatId,
+  type TruckChoices,
 } from '@haulbook/shared';
 import { formatIsoDate } from './companies';
 
@@ -25,6 +26,7 @@ export interface SourceDraft {
   confirmSource?: boolean;
   /** The unit # ProMiles gets per new truck (truck # → ProMiles unit #). */
   promilesUnits?: Record<string, string>;
+  truckChoices?: TruckChoices;
 }
 
 /**
@@ -80,19 +82,34 @@ export function withOfferedProMilesUnits(
 
 /** The `sources` field for the API: only what the user actually set, trimmed. */
 export function toChoices(drafts: SourceDraft[]): SourceChoice[] {
-  return drafts.map(({ format, company, unit, period, confirmSource, promilesUnits }) => {
-    const entered = Object.entries(promilesUnits ?? {})
-      .map(([truck, value]) => [truck, value.trim()] as const)
-      .filter(([, value]) => value);
-    return {
-      ...(format ? { format } : {}),
-      ...(company?.trim() ? { company: company.trim() } : {}),
-      ...(unit?.trim() ? { unit: unit.trim() } : {}),
-      ...(period?.begin && period.end ? { period } : {}),
-      ...(confirmSource ? { confirmSource } : {}),
-      ...(entered.length > 0 ? { promilesUnits: Object.fromEntries(entered) } : {}),
-    };
-  });
+  return drafts.map(
+    ({ format, company, unit, period, confirmSource, promilesUnits, truckChoices }) => {
+      const entered = Object.entries(promilesUnits ?? {})
+        .map(([truck, value]) => [truck, value.trim()] as const)
+        .filter(([, value]) => value);
+      return {
+        ...(format ? { format } : {}),
+        ...(company?.trim() ? { company: company.trim() } : {}),
+        ...(unit?.trim() ? { unit: unit.trim() } : {}),
+        ...(period?.begin && period.end ? { period } : {}),
+        ...(confirmSource ? { confirmSource } : {}),
+        ...(entered.length > 0 ? { promilesUnits: Object.fromEntries(entered) } : {}),
+        ...(truckChoices
+          ? {
+              truckChoices: Object.fromEntries(
+                Object.entries(truckChoices).map(([source, choice]) => [
+                  source,
+                  {
+                    ...(choice.include !== undefined ? { include: choice.include } : {}),
+                    ...(choice.unit?.trim() ? { unit: choice.unit.trim() } : {}),
+                  },
+                ]),
+              ),
+            }
+          : {}),
+      };
+    },
+  );
 }
 
 /** The value a field shows: the user's text if they touched it, else what the API found. */

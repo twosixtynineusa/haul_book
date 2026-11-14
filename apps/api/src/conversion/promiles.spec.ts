@@ -44,8 +44,19 @@ describe('writeProMiles — the sample export end to end', () => {
     expect(output.csv.includes('\r')).toBe(false);
   });
 
-  it('orders legs by first entry and fills the trip row’s columns A–I', () => {
-    expect(lines.slice(2, 6).map((r) => r[6])).toEqual(['TX', 'OK', 'KS', 'MO']);
+  it('orders legs alphabetically and fills the trip row’s columns A–I', () => {
+    expect(lines.slice(2).map((r) => r[6])).toEqual([
+      'AR',
+      'IL',
+      'IN',
+      'KS',
+      'KY',
+      'MO',
+      'OH',
+      'OK',
+      'TN',
+      'TX',
+    ]);
     expect(lines[2].slice(0, 9).every((cell) => cell !== '')).toBe(true);
     for (const row of lines.slice(3)) expect(row.slice(0, 6)).toEqual(Array(6).fill(''));
     for (const row of lines.slice(2)) expect(row.slice(8)).toEqual(['0', 'n', 'n', '']);
@@ -66,6 +77,73 @@ describe('writeProMiles — the sample export end to end', () => {
         totalDistance: 3618,
         reportedTotal: 3619,
       }),
+    ]);
+  });
+});
+
+describe('writeProMiles — ordering and quarter guard', () => {
+  function report(begin: string, end: string, company = 'ACME'): TruckReport {
+    return {
+      company,
+      unit: '7',
+      sourceFile: `${begin}.csv`,
+      report: {
+        detectedCompany: company,
+        detectedUnit: '7',
+        distanceUnit: 'M',
+        trips: [
+          {
+            period: null,
+            reportedTotal: 30,
+            legs: [
+              { state: 'TX', begin: new Date(begin), end: new Date(begin), distance: '10' },
+              { state: 'AR', begin: new Date(end), end: new Date(end), distance: '20' },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  it('preserves earliest/latest dates and mileage when alphabetic order differs from date order', () => {
+    const input = report('2026-10-01', '2026-10-31');
+    const out = writeProMiles([input]);
+    expect(out.trips[0]).toMatchObject({
+      beginDate: '10/1/2026',
+      endDate: '10/31/2026',
+      states: ['AR', 'TX'],
+      totalDistance: 30,
+    });
+    expect(
+      rows(out.outputs[0].csv)
+        .slice(2)
+        .map((r) => r.slice(6, 8)),
+    ).toEqual([
+      ['AR', '20'],
+      ['TX', '10'],
+    ]);
+    expect(input.report.trips[0].legs.map((leg) => leg.state)).toEqual(['TX', 'AR']);
+  });
+
+  it('does not warn for several months inside one quarter', () => {
+    expect(writeProMiles([report('2026-10-01', '2026-12-31')]).warnings).toEqual([]);
+  });
+
+  it('warns once across companies and year boundaries without blocking conversion', () => {
+    const out = writeProMiles([
+      report('2027-01-01', '2027-01-31', 'B'),
+      report('2026-12-01', '2026-12-31', 'A'),
+    ]);
+    expect(out.outputs).toHaveLength(2);
+    expect(out.warnings).toEqual([expect.stringContaining('2026-Q4, 2027-Q1')]);
+    expect(out.warnings[0]).toContain('Do not force these trips into a single year/quarter');
+  });
+
+  it('includes every quarter spanned by an explicit period', () => {
+    const input = report('2026-01-01', '2026-01-01');
+    input.report.trips[0].period = [new Date('2026-03-31'), new Date('2026-10-01')];
+    expect(writeProMiles([input]).warnings).toEqual([
+      expect.stringContaining('2026-Q1, 2026-Q2, 2026-Q3, 2026-Q4'),
     ]);
   });
 });
@@ -142,8 +220,8 @@ describe('writeProMiles — companies, trucks and odometers', () => {
         .slice(2)
         .map((r) => r.slice(0, 8)),
     ).toEqual([
-      ['7', '10/1/2026', '10/31/2026', '1000', 'D', 'M', 'TX', '200'],
-      ['', '', '', '', '', '', 'OK', '100'],
+      ['7', '10/1/2026', '10/31/2026', '1000', 'D', 'M', 'OK', '100'],
+      ['', '', '', '', '', '', 'TX', '200'],
       ['7', '11/1/2026', '11/30/2026', '1300', 'D', 'M', 'TX', '50'],
     ]);
     expect(out.warnings).toEqual([]);

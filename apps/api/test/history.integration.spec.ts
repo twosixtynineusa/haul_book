@@ -12,6 +12,7 @@ import { HistoryModule } from '../src/history/history.module';
 import { HistoryService, type HistoryRecord } from '../src/history/history.service';
 import { PrismaModule } from '../src/prisma/prisma.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { parseProMilesCsv } from '../src/history/promiles-snapshot';
 
 /**
  * The conversion history against a real Postgres 18 (DATABASE_URL_TEST). Self-skips when no
@@ -74,6 +75,37 @@ describeDb('History (Postgres integration)', () => {
     await prisma.company.deleteMany();
   });
 
+  it('exports one selected truck from an archived CSV containing multiple trucks', async () => {
+    const csv = fixture('promiles_expected_motive_2trucks_oct2026.csv').toString();
+    const snapshots = parseProMilesCsv(csv);
+    await companies.record([{ company: 'ACME', units: snapshots.map((trip) => trip.unit) }]);
+    const records = snapshots.map((trip) => ({
+      ...report('ACME', trip.unit, 'combined.csv'),
+      trips: [
+        {
+          beginDate: trip.beginDate,
+          endDate: trip.endDate,
+          beginOdo: trip.beginOdo,
+          endOdo: null,
+          distance: trip.legs.reduce((total, leg) => total + Number(leg.distance), 0),
+          states: trip.legs.map((leg) => leg.state),
+        },
+      ],
+    }));
+    await history.record(records, [{ name: 'combined.csv', csv }]);
+    const saved = (await history.list({ limit: 10 })).entries.find(
+      (entry) => entry.unit === 'Volvo 7',
+    )!;
+    const base = `/api/v1/history/companies/${saved.companyId}`;
+    const result = await http().get(`${base}/promiles.csv?truckId=${saved.truckId}`).expect(200);
+    expect(parseProMilesCsv(result.text).map((trip) => trip.unit)).toEqual(['Volvo 7']);
+    const filtered = await http().get(`${base}/report?truckId=${saved.truckId}`).expect(200);
+    expect(filtered.body.entries.map((entry: { unit: string }) => entry.unit)).toEqual(['Volvo 7']);
+    const all = await http().get(`${base}/report`).expect(200);
+    expect(all.body.entries).toHaveLength(2);
+    expect((await history.storedOutput('combined.csv'))?.csv).toBe(csv);
+  });
+
   it('archives exact CSVs and state mileage, recovers older exports idempotently, and serves company PDFs', async () => {
     await companies.record([{ company: 'ACME TRUCKING LLC', units: ['007'] }]);
     const csv = fixture('promiles_expected_big_road_oct2026.csv').toString();
@@ -96,6 +128,35 @@ describeDb('History (Postgres integration)', () => {
       .get(`/api/v1/history/companies/${saved.companyId}/report.pdf`)
       .expect(200);
     expect(res.headers['content-type']).toContain('application/pdf');
+    const base = `/api/v1/history/companies/${saved.companyId}`;
+    const selected = await http()
+      .get(`${base}/report?from=2026-10-01&to=2026-10-31&truckId=${saved.truckId}`)
+      .expect(200);
+    expect(selected.body).toMatchObject({
+      company: 'ACME TRUCKING LLC',
+      partial: 0,
+      missing: 0,
+      overlap: false,
+    });
+    expect(selected.body.entries).toHaveLength(1);
+    const csvResult = await http().get(`${base}/promiles.csv?truckId=${saved.truckId}`).expect(200);
+    expect(csvResult.text).toBe(csv);
+    expect(csvResult.headers['content-disposition']).toContain('promiles-report.csv');
+    const regular = await http().get(`${base}/report.csv`).expect(200);
+    expect(regular.text).toContain('State distance');
+    expect(regular.text).toContain('OR,121,M');
+    const empty = await http().get(`${base}/report?from=2026-10-02`).expect(200);
+    expect(empty.body).toMatchObject({ entries: [], partial: 1 });
+    await http().get(`${base}/promiles.csv?from=2026-10-02`).expect(400);
+    await http().get(`${base}/report?from=2026-11-01&to=2026-10-01`).expect(400);
+    await http().get(`${base}/report?truckId=missing`).expect(404);
+    await companies.record([{ company: 'X Y Z FREIGHT LLC', units: ['007'] }]);
+    const otherTruck = await prisma.unit.findFirstOrThrow({
+      where: { company: { name: 'X Y Z FREIGHT LLC' } },
+    });
+    await http().get(`${base}/report.csv?truckId=${otherTruck.id}`).expect(404);
+    await http().get(`${base}/report.pdf?truckId=${otherTruck.id}`).expect(404);
+    await http().get(`${base}/report.pdf?truckId=${saved.truckId}`).expect(200);
     await http()
       .get(`/api/v1/history/companies/${saved.companyId}/report.pdf?from=2026-02-30`)
       .expect(400);

@@ -9,7 +9,8 @@ Quick E Logs and Forza ELD built) → ProMiles TRIPSUMMARY2 CSV, one file per co
 unit #, saved to a host folder (`OUTPUT_DIR` in `.env`) and downloadable. Reports dropped in the
 watched input folder (`INPUT_DIR`) convert automatically via a BullMQ worker. The saved company →
 unit list, the input-folder inbox and the conversion history live in Postgres 18 (Prisma). A
-Companies tab manages the companies, their trucks and each one's approved source; a History tab
+Companies tab manages the companies, their trucks and each one's approved source; a Reports tab
+offers company/truck/date filters and PDF/mileage CSV/ProMiles CSV downloads; a History tab
 lists every converted report. Companies have dedicated pages (`/companies/<id>`), and each
 truck has a page (`/trucks/<id>`). Open source (MIT, [LICENSE](LICENSE)). Stack, versions
 and dev rules: [Tech_Stack.md](Tech_Stack.md). File formats: [docs/data-contracts.md](docs/data-contracts.md).
@@ -32,7 +33,8 @@ apps/api/          NestJS:
   src/main.ts · src/worker.ts two processes, one image: HTTP api (app.module) + worker (worker.module)
   prisma/                     schema.prisma + migrations (make migrate NAME=…)
 apps/web/          Next.js 15, proxying /api/v1/* to the api: Dashboard (src/components/portal.tsx),
-                   Companies tab (companies-page.tsx, company-detail.tsx, move-truck.tsx), History tab (history-page.tsx)
+                   Companies tab (companies-page.tsx, company-detail.tsx, move-truck.tsx),
+                   Reports tab (mileage-reports-page.tsx), History tab (history-page.tsx)
                    and truck pages (truck-page.tsx); company/unit pickers are combobox.tsx
 ```
 
@@ -85,6 +87,11 @@ apps/web/          Next.js 15, proxying /api/v1/* to the api: Dashboard (src/com
 - **Public repo, MIT.** Never commit customer data: real ELD exports, converted files, `.env`,
   database backups (all git-ignored; see `.gitignore`). Test fixtures must be fictional or
   anonymized; company names in tests and docs are made up (ACME TRUCKING LLC, X Y Z FREIGHT LLC).
+- **Database transfer:** `make backup` saves SQL under Git-ignored `backup/`; `make restore`
+  replaces the local database after confirmation and leaves the portal stopped. Keep aliases
+  `db-backup`/`db-restore`. Validate restore changes with a disposable database, including failed
+  restore rollback; never replace the owner's working database to test commands.
+  See `docs/database-backups.md` for file coverage and restart/migration steps.
 - After editing any `package.json`: `make lock` then `make rebuild`.
 - Database changes: edit `apps/api/prisma/schema.prisma`, then `make migrate NAME=what_changed`;
   commit the generated migration. Never edit an applied migration.
@@ -97,9 +104,13 @@ apps/web/          Next.js 15, proxying /api/v1/* to the api: Dashboard (src/com
 - Company + unit #: user's entry wins, else what the file carries; otherwise the file `needs` it
   and conversion is refused. Every successful conversion records them (CompaniesService.record).
 - **Several trucks per file** (Motive): the importer returns `SourceReport.trucks`; the file gets
-  `units` (and `unit: null`), each truck becomes its own `TruckReport` with the file's unit #, and
-  a typed unit # is ignored. In the input folder the company is the one saved company running all
-  of them. Never merge two vehicles' miles into one truck.
+  `units` (original source numbers, and `unit: null`). `SourceChoice.truckChoices` selects each
+  source truck and optionally maps it to a saved/new truck number in the file's one company.
+  An absent choice includes the source number unchanged; a file-level `unit` remains ignored.
+  Never combine two source vehicles into one destination truck. ProMiles overrides are keyed
+  by original source number; saved odometers/history follow the destination truck.
+  Inbox partial conversions keep the source pending and record `completedUnits`; completed
+  source trucks cannot convert again until explicit reprocessing resets batch progress.
 - **Dateless files** (Motive's distance summary): the importer returns `needsPeriod` (and a
   `suggestedPeriod`) until `SourceChoice.period` is given; the file `needs: period`. Never convert
   one with a guessed period. It becomes one trip per truck for the period, inside one quarter.
@@ -120,8 +131,12 @@ apps/web/          Next.js 15, proxying /api/v1/* to the api: Dashboard (src/com
   data; history trips carry `promiles` detail where available. Save snapshots with history in
   one transaction. Never invent missing historical state mileage. Company PDF inclusion,
   overlapping-period and recovery rules are versioned in `docs/reporting.md`.
-- **File UI:** input/output file activity belongs on company and truck pages, filtered by
-  history links. Dashboard keeps pending files and a standalone Rescan input folder button.
+- **File UI:** company and truck pages contain management/details only, with no report sections
+  or input/output folder cards. `/reports` is the Reports tab between Companies and History,
+  with company/truck/date filters, trip/state detail and PDF/mileage CSV/ProMiles CSV downloads.
+  Old company/truck report URLs redirect there preserving scope and dates. Use saved snapshots,
+  never recompute historical odometers.
+  Dashboard keeps pending files and Rescan input folder.
 - **Shared layouts:** when several sources export the same layout, `detectFormats` returns them
   all and the file gets `formatOptions`. The company's approved source settles it when it's exactly
   one of them; otherwise it `needs: format`. Never silently pick the first match.
@@ -147,6 +162,9 @@ apps/web/          Next.js 15, proxying /api/v1/* to the api: Dashboard (src/com
 - ProMiles rejects a trip unless **columns A–I** are all filled, so Begin Odo is never blank
   (`DEFAULT_BEGIN_ODO = '1'`).
 - A state row's Mileage goes in column H; ProMiles Toll Distance is always `0`.
+- Sort output state/province codes alphabetically within each trip for every source. Determine
+  dates from the original period or earliest/latest leg dates, never from alphabetic row order.
+  Warn when ready trips span multiple year/quarters; this is advisory and does not block conversion.
 - Output is LF-terminated, no BOM, 12 columns, matching ProMiles' example file.
 - Output files are named `<Company>_unit-<N>_<YYYY-MM>.csv` and never overwritten (`_2`, `_3`, …). Downloads only serve names matching
   `^[A-Za-z0-9][A-Za-z0-9._-]*\.csv$` inside the output folder.

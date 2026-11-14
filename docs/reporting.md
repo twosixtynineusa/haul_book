@@ -1,7 +1,11 @@
-# Saved conversion data and company reports — v1
+# Saved conversion data and company reports — v2
 
 **Introduced:** 2026-11-12. This contract covers the database copy of ProMiles exports,
 company/truck file views, and company PDF reports. The ProMiles CSV format itself is unchanged.
+
+**v2 (2026-11-12):** dedicated company/truck report pages with shared reporting-date selection
+for JSON, PDF, human-readable CSV and ProMiles CSV. Filtered exports are generated from stored
+trip snapshots; original archived CSV downloads remain unchanged.
 
 ## Stored exports
 
@@ -39,8 +43,15 @@ filename guessing. Database backups now include CSV snapshots.
 
 - Dashboard: upload/conversion flow, files needing attention, and **Rescan input folder**.
   The latter queues the normal worker scan; the two-scan settling rule still applies.
-- Company and truck pages: filtered input activity, correction/reprocess/delete controls,
-  saved CSV downloads, and conversion history. The company page also offers a PDF report.
+- Company and truck pages: management and details only, with no reports or folder cards.
+- `/reports`: the Reports tab between Companies and History. Select a company, optionally a
+  truck, and reporting dates. URL query fields `companyId`, `truckId`, `from` and `to` retain the
+  selected filters for refresh/bookmarks. Changing company clears the previous truck selection.
+  No company is selected automatically; downloads require an explicit company selection.
+  Trips are grouped by start month (newest first), with state mileage and filtered downloads.
+  Repeated exact periods use the latest saved conversion. Missing historical detail is disclosed.
+- As of 2026-11-14, old `/companies/:id/reports` and `/trucks/:id/reports` URLs redirect to
+  `/reports`, preserving scope and dates. Export and snapshot contracts are unchanged.
 - `GET /api/v1/inbox?companyId=…[&truckId=…]` filters before selecting results; historical output
   links survive company renames/merges. Scoped activity is not restricted to the global last 25.
 - `GET /api/v1/outputs?companyId=…[&truckId=…]` lists database exports associated by history IDs,
@@ -51,6 +62,35 @@ filename guessing. Database backups now include CSV snapshots.
 `GET /api/v1/history/companies/:id/report.pdf[?from=YYYY-MM-DD][&to=YYYY-MM-DD]`
 returns a downloadable PDF built on demand from the database, without reading source files.
 A missing company returns 404; invalid or reversed dates return 400. Empty UI dates are omitted.
+
+## Date-filtered downloads and report API
+
+All routes below accept optional `from`, `to` (inclusive `YYYY-MM-DD`) and `truckId` query fields.
+Omitting dates selects all saved periods. A truck must currently belong to the specified company;
+an unknown or mismatched company/truck returns 404. The complete linked history is queried,
+without the list endpoint's 1,000-row cap. These reads never write files, history or odometers.
+
+- `GET /api/v1/history/companies/:id/report`: `{ company, entries, partial, overlap, missing }`.
+  Entries contain one selected trip each, newest start date first. The flags/counts disclose
+  partial exclusions, same-truck overlap and missing state detail.
+- `GET /api/v1/history/companies/:id/report.pdf`: the same selected records as a PDF.
+- `GET /api/v1/history/companies/:id/report.csv`: UTF-8, LF, standard CSV quoting; columns:
+  `Company, Truck #, ProMiles unit #, Begin date, End date, State, State distance, Distance unit,
+  Begin odometer, End odometer, Notes`. One row per state leg, sorted by code within each trip.
+  Missing detail yields one row with blank state/distance and a note with the known trip total;
+  unknown odometers remain blank. Overlap is disclosed in Notes. Text identifier fields that
+  could be interpreted as spreadsheet formulas are prefixed with an apostrophe.
+- `GET /api/v1/history/companies/:id/promiles.csv`: TRIPSUMMARY2 v3 rows for only the selected
+  trips and trucks. Preserve snapshot ProMiles unit, dates, Begin Odo (including placeholder 1),
+  mode, distance unit and all state values; sort state codes A–Z. Refuse with 400 if no complete
+  trips match, state snapshots are missing, periods overlap for a truck, or separate trucks used
+  the same ProMiles unit number. Never export guessed values or silently include other trucks.
+
+Partial trips are excluded from all formats, not prorated; the report page and PDF disclose
+their count. The UI warns if selected trips span several quarters. A historical combined CSV
+download is distinct: `/outputs/:name` still returns the entire original immutable file.
+
+## Shared report selection and PDF content
 
 - Include only trips fully contained in the requested dates. Leave dates unset for all periods.
   Do not prorate partially overlapping monthly/quarterly summaries; count and disclose exclusions.

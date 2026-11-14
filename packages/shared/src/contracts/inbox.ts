@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PeriodSchema, SourceFormatIdSchema, SourceNeedSchema } from './sources';
+import { PeriodSchema, SourceFormatIdSchema, SourceNeedSchema, TruckChoicesSchema } from './sources';
 
 /**
  * The watched input folder (INPUT_DIR). The worker scans it every
@@ -53,6 +53,8 @@ export const InboxEntrySchema = z.object({
   units: z.array(z.string()),
   /** The ProMiles unit # entered per truck (truck # → ProMiles unit #). */
   promilesUnits: z.record(z.string(), z.string()),
+  truckChoices: TruckChoicesSchema.optional(),
+  completedUnits: z.array(z.string()).optional(),
   /** When `needs` has `promilesUnit`: the trucks whose ProMiles unit # to confirm. */
   newTrucks: z.array(z.string()),
   /** For a file with no dates of its own: the period entered (else null), and a likely one. */

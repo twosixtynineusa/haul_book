@@ -160,6 +160,16 @@ describe('Conversions (e2e)', () => {
     return req;
   };
 
+  it('refuses the PC Miler placeholder without converting or writing files', async () => {
+    const preview = await post('/api/v1/conversions/preview', [
+      { format: 'pc-miler', company: COMPANY },
+    ]).expect(200);
+    expect(preview.body.ready).toBe(false);
+    expect(preview.body.files[0].error).toContain("can't be converted yet");
+    await post('/api/v1/conversions', [{ format: 'pc-miler', company: COMPANY }]).expect(400);
+    expect(fs.readdirSync(OUTPUT)).toEqual([]);
+  });
+
   it('detects the format and unit, asks for the company, and writes nothing', async () => {
     const res = await post('/api/v1/conversions/preview').expect(200);
     const preview = ConversionPreviewSchema.parse(res.body);
@@ -671,5 +681,132 @@ describe('Conversions (e2e)', () => {
     expect(odo.body.message).toMatch(
       /odometers\[acme trucking llc unit 22\]: Odometer must be a number/,
     );
+  });
+  it('returns quarter warnings in preview and save while keeping conversion available', async () => {
+    const existingFiles = fs.readdirSync(OUTPUT);
+    const mixed = wialonReport([
+      month('1', 'September', '10 mi', '2026-09-01 00:00:00', '2026-09-30 23:59:59'),
+      state('1.1', 'Texas', '10 mi', '2026-09-05 08:00:00'),
+      month('2', 'October', '20 mi', '2026-10-01 00:00:00', '2026-10-31 23:59:59'),
+      state('2.1', 'Arkansas', '20 mi', '2026-10-05 08:00:00'),
+    ]);
+    const files: [Buffer, string][] = [[mixed.bytes, RAW_NAME]];
+    const preview = await post(
+      '/api/v1/conversions/preview',
+      [{ company: 'QUARTER TEST LLC' }],
+      files,
+    ).expect(200);
+    expect(preview.body.ready).toBe(true);
+    expect(preview.body.warnings).toEqual([expect.stringContaining('2026-Q3, 2026-Q4')]);
+    expect(fs.readdirSync(OUTPUT)).toEqual(existingFiles);
+    const saved = await post(
+      '/api/v1/conversions',
+      [{ company: 'QUARTER TEST LLC' }],
+      files,
+    ).expect(201);
+    expect(saved.body.warnings).toEqual(preview.body.warnings);
+    expect(saved.body.outputs).toHaveLength(1);
+  });
+
+  it('selects individual fleet trucks and links each to a saved destination without creating source aliases', async () => {
+    const company = 'FLEET LINK TEST LLC';
+    await companies.record([
+      {
+        company,
+        units: ['007', '008'],
+        source: 'motive',
+        promilesUnits: { '007': '9007', '008': '9008' },
+      },
+    ]);
+    const name = '1794000000-trip_reports_detail_by_vehicle.csv';
+    const files: [Buffer, string][] = [[fixture(name), name]];
+    const choice: SourceChoice = {
+      company,
+      truckChoices: { 'Volvo 7': { unit: '007' }, '31': { include: false } },
+    };
+    const preview = await post(
+      '/api/v1/conversions/preview',
+      [choice],
+      files,
+      undefined,
+      false,
+    ).expect(200);
+    expect(preview.body.ready).toBe(true);
+    expect(preview.body.files[0].units).toEqual(['Volvo 7', '31']);
+    expect(preview.body.trips).toEqual([
+      expect.objectContaining({ unit: '007', promilesUnit: '9007', totalDistance: 1160 }),
+    ]);
+    const saved = await post('/api/v1/conversions', [choice], files, undefined, false).expect(201);
+    expect(saved.body.outputs[0].units).toEqual(['007']);
+    expect([...companies.saved.get(companyKey(company))!.units].sort()).toEqual(['007', '008']);
+    expect(history.records.at(-1)).toMatchObject({ unit: '007', promilesUnit: '9007' });
+    const remaining = await post(
+      '/api/v1/conversions',
+      [{ company, truckChoices: { 'Volvo 7': { include: false }, '31': { unit: '008' } } }],
+      files,
+      undefined,
+      false,
+    ).expect(201);
+    expect(remaining.body.trips).toEqual([
+      expect.objectContaining({ unit: '008', promilesUnit: '9008', totalDistance: 819 }),
+    ]);
+  });
+
+  it('rejects duplicate destinations and unknown source trucks and waits when none are selected', async () => {
+    const name = '1794000000-trip_reports_detail_by_vehicle.csv';
+    const files: [Buffer, string][] = [[fixture(name), name]];
+    const invalidChoices: NonNullable<SourceChoice['truckChoices']>[] = [
+      { 'Volvo 7': { unit: '007' }, '31': { unit: '007' } },
+      { absent: { unit: '007' } },
+    ];
+    for (const truckChoices of invalidChoices) {
+      const choice: SourceChoice = { company: 'FLEET LINK TEST LLC', truckChoices };
+      const result = await post('/api/v1/conversions/preview', [choice], files).expect(200);
+      expect(result.body.ready).toBe(false);
+      expect(result.body.files[0].error).toBeTruthy();
+      await post('/api/v1/conversions', [choice], files).expect(400);
+    }
+    const empty: SourceChoice = {
+      company: 'FLEET LINK TEST LLC',
+      truckChoices: { 'Volvo 7': { include: false }, '31': { include: false } },
+    };
+    const result = await post('/api/v1/conversions/preview', [empty], files).expect(200);
+    expect(result.body.files[0].needs).toContain('selection');
+    expect(result.body.trips).toEqual([]);
+    await post('/api/v1/conversions', [empty], files).expect(400);
+  });
+
+  it('maps Excel fleet trucks separately and confirms a new destination using its source key', async () => {
+    const file = iftaReport({
+      trucks: [
+        ['A', [['TX', 100]]],
+        ['B', [['OR', 200]]],
+      ],
+    });
+    const choice: SourceChoice = {
+      company: 'EXCEL LINK TEST LLC',
+      format: 'vista-eld',
+      truckChoices: { A: { unit: '101' }, B: { include: false } },
+    };
+    const files: [Buffer, string][] = [[file.bytes, file.name]];
+    const missing = await post(
+      '/api/v1/conversions/preview',
+      [choice],
+      files,
+      undefined,
+      false,
+    ).expect(200);
+    expect(missing.body.files[0].newTrucks).toEqual(['A']);
+    expect(missing.body.files[0].promilesUnits).toEqual({ A: '101' });
+    const saved = await post(
+      '/api/v1/conversions',
+      [{ ...choice, promilesUnits: { A: '901' } }],
+      files,
+      undefined,
+      false,
+    ).expect(201);
+    expect(saved.body.trips).toEqual([
+      expect.objectContaining({ unit: '101', promilesUnit: '901', totalDistance: 100 }),
+    ]);
   });
 });

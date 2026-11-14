@@ -9,7 +9,7 @@
 | Decision | Choice |
 |---|---|
 | **Shape** | Next.js web portal + NestJS API + a NestJS **worker** (same image), sharing Zod contracts. Portal conversions are synchronous requests; the worker scans the watched input folder (`INPUT_DIR`). |
-| **Database** | **PostgreSQL 18** via **Prisma 6**: companies and trucks (`companies`, `units`), the input-folder inbox (`inbox_files`). Converted files live in `OUTPUT_DIR`, not the database. |
+| **Database** | **PostgreSQL 18** via **Prisma 6**: companies, trucks, inbox, conversion history and exact CSV snapshots (`stored_outputs`). New conversions are also written to `OUTPUT_DIR`; reports and downloads use saved database data. |
 | **Background jobs** | **BullMQ + Redis 7**: one job scheduler, `scan-input-folder`, every `INPUT_SCAN_SECONDS` (default 30 s), concurrency 1. |
 | **File storage** | Host folders bind-mounted into the containers: `OUTPUT_DIR` (ProMiles files to import) and `INPUT_DIR` (reports to convert). No object store. |
 | **Users / auth** | **None.** A single-user tool on the user's own computer (localhost); no login, no tenants, no roles. |
@@ -26,7 +26,7 @@ Three standalone npm packages, no workspaces. The apps consume the shared packag
 ```
 packages/shared/   @haulbook/shared: Zod HTTP contracts, types and constants
 apps/api/          @haulbook/api: NestJS HTTP API (main.ts) + worker (worker.ts), Prisma
-apps/web/          @haulbook/web: Next.js portal (Dashboard + Companies tabs)
+apps/web/          @haulbook/web: Next.js portal (Dashboard, Companies, Reports and History tabs)
 docs/              file-format reference (data contracts)
 ```
 

@@ -54,7 +54,7 @@ export const TripSummarySchema = z.object({
   /** True when no reading was given for the unit and DEFAULT_BEGIN_ODO was used. */
   beginOdoIsPlaceholder: z.boolean(),
   distanceUnit: DistanceUnitSchema,
-  /** State/province codes in leg order (first entry into each). */
+  /** State/province codes in alphabetical output order. */
   states: z.array(z.string()),
   /** Sum of the per-state legs. */
   totalDistance: z.number(),

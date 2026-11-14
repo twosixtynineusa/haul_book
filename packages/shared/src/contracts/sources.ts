@@ -18,6 +18,7 @@ export const SOURCE_FORMATS = [
   { id: 'motive', label: 'Motive — IFTA Trip Report or Distance Summary', available: true },
   { id: 'swift', label: 'Swift ELD — IFTA Report (Excel)', available: true },
   { id: 'vista-eld', label: 'Vista ELD — IFTA Report (Excel)', available: true },
+  { id: 'pc-miler', label: 'PC Miler — Coming soon', available: false },
 ] as const;
 
 export const SourceFormatIdSchema = z.enum([
@@ -31,6 +32,7 @@ export const SourceFormatIdSchema = z.enum([
   'motive',
   'swift',
   'vista-eld',
+  'pc-miler',
 ]);
 export type SourceFormatId = z.infer<typeof SourceFormatIdSchema>;
 
@@ -75,6 +77,14 @@ export function quarterOf(isoDay: string): string {
  * What the user chose for one uploaded file (all optional — anything left out is
  * auto-detected). Sent as the `sources` form field: a JSON array aligned with `files[]`.
  */
+export const TruckChoicesSchema = z.record(z.string(), z.object({
+  /** False skips this source truck for this conversion. */
+  include: z.boolean().optional(),
+  /** Saved or new truck number in the selected company; defaults to the source number. */
+  unit: UnitNumberSchema.optional(),
+}));
+export type TruckChoices = z.infer<typeof TruckChoicesSchema>;
+
 export const SourceChoiceSchema = z.object({
   format: SourceFormatIdSchema.optional(),
   company: CompanyNameSchema.optional(),
@@ -92,6 +102,7 @@ export const SourceChoiceSchema = z.object({
    * `promilesUnit`); for a saved one it replaces its saved ProMiles unit #. Saved on the truck.
    */
   promilesUnits: z.record(z.string(), UnitNumberSchema).optional(),
+  truckChoices: TruckChoicesSchema.optional(),
 });
 export type SourceChoice = z.infer<typeof SourceChoiceSchema>;
 export const SourceChoicesSchema = z.array(SourceChoiceSchema).max(100);
@@ -110,6 +121,7 @@ export const SourceNeedSchema = z.enum([
   'period',
   'source',
   'promilesUnit',
+  'selection',
 ]);
 export type SourceNeed = z.infer<typeof SourceNeedSchema>;
 
@@ -150,6 +162,7 @@ export const SourceFileSchema = z.object({
    * converts as its own truck, `unit` is null, and a typed unit # is ignored. Else empty.
    */
   units: z.array(z.string()),
+  truckChoices: TruckChoicesSchema.optional(),
   /** The dates used for a file that has none of its own (else null). */
   period: PeriodSchema.nullable(),
   /** For such a file: a likely period (the month before it was exported), to offer the user. */

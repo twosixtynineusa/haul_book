@@ -13,6 +13,7 @@ import {
   ACCEPTED_EXTENSIONS,
   SourceFormatIdSchema,
   SourceNeedSchema,
+  TruckChoicesSchema,
   type InboxEntry,
   type InboxList,
   type SourceChoice,
@@ -84,6 +85,7 @@ function entered(record: InboxFile, choice: SourceChoice) {
       : {}),
     confirmSource: choice.confirmSource ?? record.confirmSource,
     promilesUnits: { ...promilesUnitsOf(record), ...choice.promilesUnits },
+    truckChoices: choice.truckChoices ?? truckChoicesOf(record),
   };
 }
 
@@ -94,6 +96,11 @@ function promilesUnitsOf(record: InboxFile): Record<string, string> {
   return Object.fromEntries(
     Object.entries(value).filter((e): e is [string, string] => typeof e[1] === 'string'),
   );
+}
+
+function truckChoicesOf(record: InboxFile) {
+  const parsed = TruckChoicesSchema.safeParse(record.truckChoices);
+  return parsed.success ? parsed.data : {};
 }
 
 function withSuffix(rel: string, n: number): string {
@@ -173,7 +180,16 @@ export class InboxService implements OnModuleInit {
         // Still being written, or replaced by a new version: settle again.
         await this.prisma.inboxFile.update({
           where: { id: record.id },
-          data: { size: f.size, mtimeMs: f.mtimeMs, status: 'waiting', needs: [], error: null },
+          data: {
+            size: f.size,
+            mtimeMs: f.mtimeMs,
+            status: 'waiting',
+            needs: [],
+            error: null,
+            truckChoices: {},
+            completedUnits: [],
+            outputs: [],
+          },
         });
         continue;
       }
@@ -285,6 +301,15 @@ export class InboxService implements OnModuleInit {
       where: { id, status: record.status },
       data: {
         ...entered(record, choice),
+        completedUnits: [],
+        truckChoices:
+          choice.truckChoices ??
+          Object.fromEntries(
+            Object.entries(truckChoicesOf(record)).map(([unit, selection]) => [
+              unit,
+              { ...selection, include: true },
+            ]),
+          ),
         status: 'processing',
         path: target,
         outputs: [],
@@ -303,7 +328,11 @@ export class InboxService implements OnModuleInit {
       const { id: _id, createdAt: _created, updatedAt: _updated, ...before } = record;
       await this.prisma.inboxFile.update({
         where: { id },
-        data: { ...before, promilesUnits: promilesUnitsOf(record) },
+        data: {
+          ...before,
+          promilesUnits: promilesUnitsOf(record),
+          truckChoices: truckChoicesOf(record),
+        },
       });
       throw e;
     }
@@ -370,10 +399,20 @@ export class InboxService implements OnModuleInit {
     const sha256 = createHash('sha256').update(bytes).digest('hex');
 
     const earlier = await this.prisma.inboxFile.findMany({
-      where: { sha256, status: 'converted', id: { not: record.id } },
+      where: {
+        sha256,
+        id: { not: record.id },
+        OR: [
+          { status: 'converted' },
+          { status: 'needs_input', completedUnits: { isEmpty: false } },
+        ],
+      },
       orderBy: { processedAt: 'desc' },
     });
-    const again = earlier.length > 0 ? await this.deletedSince(earlier) : null;
+    const again =
+      earlier.length > 0 && !earlier.some((row) => row.status === 'needs_input')
+        ? await this.deletedSince(earlier)
+        : null;
     if (earlier.length > 0 && !again) {
       const archivedPath = await this.moveSource(record.path, ARCHIVE_DIR, true);
       return this.prisma.inboxFile.update({
@@ -391,6 +430,22 @@ export class InboxService implements OnModuleInit {
 
     const file = { name: record.name, bytes };
     const choice: SourceChoice = {
+      truckChoices: {
+        ...(again && earlier[0]
+          ? Object.fromEntries(
+              Object.entries(truckChoicesOf(earlier[0])).map(([unit, selection]) => [
+                unit,
+                { ...selection, include: true },
+              ]),
+            )
+          : truckChoicesOf(record)),
+        ...Object.fromEntries(
+          record.completedUnits.map((unit) => [
+            unit,
+            { ...truckChoicesOf(record)[unit], include: false },
+          ]),
+        ),
+      },
       ...(record.format ? { format: record.format as SourceFormatId } : {}),
       ...(record.company ? { company: record.company } : {}),
       ...(record.unit ? { unit: record.unit } : {}),
@@ -444,16 +499,27 @@ export class InboxService implements OnModuleInit {
         origin: 'inbox',
       },
     );
-    const archivedPath = await this.moveSource(record.path, ARCHIVE_DIR, true);
+    const selected = source.units.filter(
+      (unit) =>
+        choice.truckChoices?.[unit]?.include !== false &&
+        (!options.onlyUnits ||
+          options.onlyUnits.includes(choice.truckChoices?.[unit]?.unit ?? unit)),
+    );
+    const completedUnits = [...new Set([...record.completedUnits, ...selected])];
+    const remaining =
+      !options.onlyUnits && source.units.some((unit) => !completedUnits.includes(unit));
+    const archivedPath = remaining ? null : await this.moveSource(record.path, ARCHIVE_DIR, true);
     this.logger.log(`${record.path} → ${result.outputs.map((o) => o.name).join(', ')}`);
     return this.prisma.inboxFile.update({
       where: { id: record.id },
       data: {
         ...resolved,
-        status: 'converted',
-        needs: [],
+        status: remaining ? 'needs_input' : 'converted',
+        needs: remaining ? ['selection'] : [],
+        completedUnits,
+        truckChoices: choice.truckChoices,
         error: null,
-        outputs: result.outputs.map((o) => o.name),
+        outputs: [...record.outputs, ...result.outputs.map((o) => o.name)],
         archivedPath,
         processedAt: new Date(),
       },
@@ -643,6 +709,8 @@ export function toEntry(r: InboxFile): InboxEntry {
     unit: r.unit,
     units: r.units,
     promilesUnits: promilesUnitsOf(r),
+    truckChoices: truckChoicesOf(r),
+    completedUnits: r.completedUnits,
     newTrucks: r.newTrucks,
     period,
     suggestedPeriod:

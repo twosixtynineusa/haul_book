@@ -20,7 +20,7 @@ import {
  * ProMiles FuelTaxOnline TRIPSUMMARY2 writer (docs/data-contracts.md §2).
  *
  * Every truck (company + unit) gets one distance-mode trip per reporting period,
- * with one leg per state ordered by first entry. ProMiles imports a file under
+ * with one leg per state ordered alphabetically by state code. ProMiles imports a file under
  * ONE customer, so each company gets its own file. ProMiles rejects a trip row
  * unless columns A–I all have a value, so Begin Odo is always written: the
  * reading typed for the truck (carried forward across later periods), else the
@@ -112,11 +112,11 @@ function fmtOdo(odo: number): string {
 }
 
 function sortedLegs(trip: PeriodTrip) {
-  return [...trip.legs].sort((a, b) => a.begin.getTime() - b.begin.getTime());
+  return [...trip.legs].sort((a, b) => a.state.localeCompare(b.state));
 }
 
 function startOf(trip: PeriodTrip): Date {
-  return trip.period?.[0] ?? sortedLegs(trip)[0].begin;
+  return trip.period?.[0] ?? new Date(Math.min(...trip.legs.map((leg) => leg.begin.getTime())));
 }
 
 function endOf(trip: PeriodTrip): Date {
@@ -169,6 +169,22 @@ export function writeProMiles(
   const warnings: string[] = [];
   const savedUsed: Record<string, SavedOdometer> = {};
   const companies = groupTrucks(reports, warnings);
+  const quarters = new Set<string>();
+  for (const truck of [...companies.values()].flat()) {
+    for (const { trip } of truck.trips) {
+      const from = Math.floor(monthIndex(startOf(trip)) / 3);
+      const to = Math.floor(monthIndex(endOf(trip)) / 3);
+      for (let quarter = from; quarter <= to; quarter++) {
+        quarters.add(`${Math.floor(quarter / 4)}-Q${(quarter % 4) + 1}`);
+      }
+    }
+  }
+  if (quarters.size > 1) {
+    warnings.push(
+      `This upload spans multiple reporting quarters (${[...quarters].sort().join(', ')}). ` +
+        'Do not force these trips into a single year/quarter in ProMiles. Upload each quarter separately if needed.',
+    );
+  }
 
   const trucksByKey = new Set(
     [...companies.values()].flat().map((t) => truckKey(t.company, t.unit)),
@@ -245,10 +261,7 @@ export function writeProMiles(
 
       for (const { trip, sourceFile } of truck.trips) {
         const legs = sortedLegs(trip);
-        const [start, end] = trip.period ?? [
-          legs[0].begin,
-          new Date(Math.max(...legs.map((leg) => leg.end.getTime()))),
-        ];
+        const [start, end] = [startOf(trip), endOf(trip)];
         const summed = sumLegs(legs);
         if (trip.reportedTotal !== null && totalsDisagree(summed, trip.reportedTotal)) {
           warnings.push(

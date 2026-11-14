@@ -35,6 +35,11 @@ Everything runs locally in Docker: nothing is uploaded anywhere, and there is no
 
 Sample exports from other ELD systems are welcome. See [Contributing](#contributing).
 
+**Fuel purchases — Coming soon.** The Dashboard includes a placeholder; fuel imports are not
+available yet.
+
+**PC Miler — Coming soon.** Listed as a placeholder in the source menu; its importer is not built.
+
 ## Requirements
 
 The app itself always runs inside Docker containers, and you start and stop them with `make`. So
@@ -271,6 +276,15 @@ path; your user folder is shared by default.
      **Waiting for you** until you confirm it. Two trucks of one company can't share one.
 3. **Review trips.** There is one trip per truck per month, with its period, states and miles. You
    get a warning if the state miles don't add up to the report's own total.
+   For a file with several trucks, **Choose trucks to convert** gives each source truck its own
+   checkbox, saved/new truck selector and ProMiles number. Select one or more trucks under the
+   file's company. After saving, **Convert remaining trucks** continues with the others without
+   re-uploading. In the watched folder, partially converted files stay pending until you finish
+   the remaining trucks or set the file aside.
+   States in each generated CSV trip are always sorted A–Z by their two-letter codes, for all
+   source systems. These CSV files open in Excel.
+   If an upload spans multiple reporting quarters, a warning lists them: do not force those
+   trips into one year/quarter in ProMiles. Conversion remains available.
    - **Begin odometer** is optional. If you enter a truck's reading once, later months carry it
      forward (plus the miles driven). Motive files carry real odometer readings, so their trips
      start there by themselves ("From the file") unless you type one. Where it ends is saved, so
@@ -278,8 +292,11 @@ path; your user folder is shared by default.
      overrides the saved one. With nothing typed or saved, `1` is written: ProMiles requires a
      value, and `1` imports fine.
 4. **Convert & save.** The file is written to your output folder and saved in the database,
-   including its state mileage. Downloads and file activity are on the company's and truck's
-   pages. Each converted report is also logged on the **History** tab.
+   including its state mileage. The **Reports** tab between Companies and History offers company,
+   truck and reporting-date filters, monthly groups, trip totals, odometers and alphabetical state
+   mileage. Download the
+   selection as **PDF**, **Mileage CSV** (a state-by-state table), or **ProMiles CSV** (ready to
+   import). Each converted report is also logged on the **History** tab.
 5. **Import into ProMiles.** In FuelTaxOnline, select that company as the customer, open
    **Import Data**, choose the file and upload it.
 
@@ -310,25 +327,13 @@ Inbox/
   do, the file waits and the portal asks which.
 - If something is missing, the file stays put and a **Waiting for you** card appears at the top
   of the Dashboard asking for it. Fill it in and click **Convert**.
-- Converted sources move to `archive/<date>/`; the app deletes a source report only when you
-  delete its row (below). Dropping the same file again archives it as a duplicate instead of
-  converting it twice.
+- Converted sources move to `archive/<date>/`. Dropping the same file again archives it as a
+  duplicate instead of converting it twice.
 - A new file can take up to two scan intervals to appear. **Rescan input folder** at the top
   of the Dashboard queues a scan now. Files needing attention still appear there.
 
-On each company or truck page, the **Input folder** card lists its related files, each with its download and
-three ways to undo it:
-
-- **Correct** (pencil): change the company, truck #, source or dates, then **Save & convert
-  again**.
-- **Convert again** (circular arrow): run the file again as it is, for example after fixing the
-  company's approved source or a truck's odometer.
-- **Delete** (bin): remove the row together with the original report (from `archive/` or
-  `failed/`) and the ProMiles file and history entries it produced. It can't be undone; to
-  convert the report later, drop a copy of it in the input folder.
-
-Converting again replaces the ProMiles file and history the file produced before, and starts
-at the same odometer as the first time; the original report goes back to `archive/`.
+Company and truck pages focus on management and truck details. Saved mileage reports and downloads
+live in **Reports**. Files needing attention remain on the Dashboard.
 
 ### Companies tab
 
@@ -336,7 +341,8 @@ The **Companies** tab lists every saved company. Click a company to open its own
 (`/companies/<id>`) with its details, approved source and trucks. When a file is converted, its
 company and unit # are added automatically, whether they were read from the file or picked by you.
 
-Each company page has a **Company PDF report** download, with optional From/Through dates.
+The **Reports** tab has a company selector, an optional truck selector, From/Through dates and
+PDF/CSV downloads. Filter selections are retained in the URL for bookmarks and refresh.
 It includes company and state totals plus each truck's trips and state mileage. It uses the
 latest conversion of each truck and exact period, flags overlapping periods, and explains any
 older reports missing state detail. Only complete trips within the chosen dates are included.
@@ -362,7 +368,7 @@ new downloads remain available even if their host file is removed. See [reportin
     source yet takes the truck's last one. ProMiles files already written aren't changed, and
     files converted for the truck stay converted.
   **Click a unit #** to open the truck's page: its company and approved source, its details
-  (editable), what its reports add up to, and every report converted for it.
+  and saved odometer (editable). Use **Reports** for mileage details and downloads.
 - **Approved source:** the one ELD system a company's files come from. Picking another replaces
   it.
 
@@ -390,17 +396,38 @@ to open the truck's page. Search by company, unit #, source, file name or state.
 | `make up` / `make down` | Start / stop the portal (your data and files are kept) |
 | `make restart` | Apply `.env` changes |
 | `make logs` · `make logs-worker` | Follow the logs (everything · the input-folder worker) |
-| `make db-backup` / `make db-restore` | Save / restore the saved companies, trucks, inbox and history (`backup-*.sql`) |
+| `make backup` | Save the database to a timestamped SQL file in `backup/` |
+| `make restore` | Select a SQL backup and confirm replacing the local database (`FILE=path` optional) |
 | `make rebuild` | After `git pull`: rebuild images, reinstall dependencies, apply database changes |
 | `make update` | Pull the latest version and rebuild, **only if there is one**; otherwise just make sure the portal is up |
 | `make schedule-setup` / `make schedule-remove` | Run `make update` every day at 3 am / stop doing that |
 | `make clean` | Remove containers **and the database** (asks first; converted files are kept) |
+
+### Copy a client's database for local testing
+
+On the client's computer, run `make backup`. Copy the generated `.sql` file from `backup/` into
+your local checkout's `backup/` folder, then run `make restore` and type `yes` after checking
+the selected file. With multiple backups, select one explicitly:
+
+```sh
+make restore FILE="backup/backup-20261114-120000-ABC123.sql"
+make migrate-deploy
+make up
+```
+
+Restore replaces the local database and leaves the portal stopped until you restart it.
+The backup includes database-stored CSVs and reporting data; original input reports and other
+host files must be copied separately. `db-backup` / `db-restore` remain aliases.
+See [database backup and restore](docs/database-backups.md) for the complete workflow.
 | `make help` | Every command |
 
 ### Automatic updates
 
 `make update` checks GitHub for new commits on your branch (`git fetch`).
 - **New commits:** it runs `git pull`, then `make down`, `make rebuild` and `make up`.
+- **Database migrations are included:** `make rebuild` runs `make migrate-deploy` before starting
+  the app. For an end-user checkout on `main` tracking `origin/main`, `make update` is the single
+  command to pull the latest main branch, rebuild dependencies/images, migrate and restart.
 - **No new commits:** it pulls and rebuilds nothing, and only makes sure the portal is running.
 - **It never overwrites your work.** It pulls nothing when the folder has uncommitted changes or
   commits of its own; it says so and leaves the portal running. Add `DRY_RUN=1` to see what it

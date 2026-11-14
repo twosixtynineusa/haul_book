@@ -16,6 +16,7 @@ dist/
 output/
 input/
 backup-*.sql
+/backup/
 
 # Real ELD / mileage exports, screenshots and notes kept next to the project.
 # Customer data never goes into the repo; test fixtures live in apps/api/test/fixtures/.

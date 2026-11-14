@@ -55,8 +55,10 @@ export function Dropzone({
         Drop mileage reports here, or <span className="text-primary underline">browse</span>
       </p>
       <p className="text-xs text-muted-foreground">
-        {SOURCE_FORMATS.map((f) => f.label.split(' — ')[0]).join(' · ')} — the format is detected
-        automatically
+        {SOURCE_FORMATS.filter((f) => f.available)
+          .map((f) => f.label.split(' — ')[0])
+          .join(' · ')}{' '}
+        — the format is detected automatically
       </p>
       <p className="text-xs text-muted-foreground">
         {ACCEPTED_EXTENSIONS.join(' ')} · up to {MAX_UPLOAD_FILES} files · 2 MB each · keep

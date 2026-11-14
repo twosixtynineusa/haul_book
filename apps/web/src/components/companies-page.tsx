@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Building2, ChevronRight, Loader2, Plus, Search } from 'lucide-react';
+import { Building2, Loader2, Plus, Search } from 'lucide-react';
 import { sourceName, type Company } from '@haulbook/shared';
 import { createCompany, listCompanies } from '@/lib/api';
 import { filterCompanies } from '@/lib/companies';
@@ -151,7 +151,6 @@ export function CompaniesPage() {
                 href={`/companies/${c.id}`}
                 className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-muted/50"
               >
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <Building2 className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
                 {c.source && (

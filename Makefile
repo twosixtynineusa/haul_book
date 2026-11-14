@@ -89,7 +89,7 @@ DEP_VOLUMES := haul_book_shared_node_modules haul_book_shared_dist \
 LOCKFILES := packages/shared/package-lock.json apps/api/package-lock.json apps/web/package-lock.json
 
 .PHONY: help setup seed lock output-dir input-dir up down restart rebuild logs logs-api logs-web logs-worker logs-db \
-	migrate migrate-create migrate-deploy generate studio shell-db sql db-backup db-restore \
+	migrate migrate-create migrate-deploy generate studio shell-db sql backup restore db-backup db-restore \
 	shell-api shell-web test-api test-web test-all ci lint-api lint-web format-api format-web \
 	typecheck build-images up-prod clean ps status update update-scheduled schedule-setup schedule-remove
 
@@ -118,7 +118,9 @@ help:
 	@echo "  make studio            - Prisma Studio (http://localhost:5555)"
 	@echo "  make shell-db          - psql prompt (host port $(DB_PORT))"
 	@echo "  make sql Q=\"select 1\"  - Run one SQL statement (non-interactive)"
-	@echo "  make db-backup / db-restore - pg_dump to / restore from backup-*.sql"
+	@echo "  make backup             - Save a timestamped database dump in backup/"
+	@echo "  make restore [FILE=...] - Restore a dump (asks before replacing the database)"
+	@echo "  make db-backup / db-restore - Aliases for backup / restore (F=... also works)"
 	@echo ""
 	@echo "$(GREEN)Testing & quality$(NC)"
 	@echo "  make ci           - Run ALL CI gates locally in Docker (run before you commit)"
@@ -256,31 +258,62 @@ studio:
 ## The Postgres database and role (compose's POSTGRES_USER / POSTGRES_DB). Override only
 ## to reach an older volume, e.g. one from before the rename (CHANGELOG 2026-11-07).
 DB ?= haulbook
+DB_USER ?= $(DB)
+BACKUP_DIR ?= $(ROOT)/backup
 
 shell-db:
 	$(COMPOSE) up -d --wait db
-	$(COMPOSE) exec db psql -U $(DB) -d $(DB)
+	$(COMPOSE) exec db psql -U "$(DB_USER)" -d "$(DB)"
 
 sql:
 	@test -n "$(Q)" || { echo "Usage: make sql Q=\"select ...\""; exit 1; }
-	@$(COMPOSE) exec -T db psql -U $(DB) -d $(DB) -c "$(Q)"
+	@$(COMPOSE) exec -T db psql -v ON_ERROR_STOP=1 -U "$(DB_USER)" -d "$(DB)" -c "$(Q)"
 
-## pg_dump to backup-<timestamp>.sql (no owners, so it restores under any role).
-db-backup:
+## Portable SQL snapshot, including stored CSVs and Prisma migration history.
+## mktemp avoids collisions; publish only complete dumps. Host redirection keeps ownership local.
+backup db-backup:
 	@$(COMPOSE) up -d --wait db >/dev/null || { echo "$(RED)The database isn't running. Is Docker up?$(NC)"; exit 1; }
-	@f=backup-$$(date +%Y%m%d-%H%M%S).sql; \
-	if $(COMPOSE) exec -T db pg_dump --no-owner -U $(DB) $(DB) > "$$f"; then \
+	@umask 077; mkdir -p "$(BACKUP_DIR)" || exit 1; \
+	tmp=$$(mktemp "$(BACKUP_DIR)/backup-$$(date +%Y%m%d-%H%M%S)-XXXXXX.sql.partial") || exit 1; \
+	f=$${tmp%.partial}; \
+	trap 'rm -f "$$tmp"' 0; trap 'exit 1' HUP INT TERM; \
+	if $(COMPOSE) exec -T db pg_dump --no-owner --no-privileges -U "$(DB_USER)" "$(DB)" > "$$tmp"; then \
+		[ ! -e "$$f" ] && mv "$$tmp" "$$f" || exit 1; \
 		echo "$(GREEN)Database backed up to $$f$(NC)"; \
-	else rm -f "$$f"; echo "$(RED)Backup failed; nothing written.$(NC)"; exit 1; fi
+	else echo "$(RED)Backup failed; no completed backup written.$(NC)"; exit 1; fi
 
-## Replaces the whole database with a backup: make db-restore [F=backup-….sql]
-db-restore:
-	@f="$(F)"; [ -n "$$f" ] || read -r -p "Backup file to restore (replaces the current database): " f; \
-	[ -f "$$f" ] || { echo "$(RED)File not found: $$f$(NC)"; exit 1; }; \
-	$(COMPOSE) up -d --wait db >/dev/null && \
-	$(COMPOSE) exec -T db psql -q -U $(DB) -d $(DB) -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" && \
-	$(COMPOSE) exec -T db psql -q -v ON_ERROR_STOP=1 -U $(DB) -d $(DB) < "$$f" && \
-	echo "$(GREEN)Database restored from $$f$(NC)"
+## One SQL file in backup/ is selected automatically; several files require an explicit choice.
+## Stop writers first. DROP + SQL replay share one transaction, so SQL errors roll back both.
+## FILE= is preferred; F= remains compatible. CONFIRM=1 is for unattended restores.
+restore db-restore:
+	@f="$(or $(FILE),$(F))"; \
+	if [ -z "$$f" ]; then \
+		n=0; only=; \
+		for candidate in "$(BACKUP_DIR)/"*.sql; do \
+			[ -f "$$candidate" ] || continue; n=$$((n+1)); only=$$candidate; \
+			echo "  $$candidate"; \
+		done; \
+		case $$n in \
+			0) echo "No SQL backups found in $(BACKUP_DIR). Copy a backup there or use FILE=path."; exit 1 ;; \
+			1) f=$$only ;; \
+			*) printf '%s' 'Backup file path to restore: '; IFS= read -r f || exit 1 ;; \
+		esac; \
+	fi; \
+	[ -s "$$f" ] || { echo "$(RED)Backup missing or empty: $$f$(NC)"; exit 1; }; \
+	head -n 8 "$$f" | grep -q '^-- PostgreSQL database dump' || { \
+		echo "$(RED)Not a PostgreSQL SQL backup: $$f$(NC)"; exit 1; }; \
+	echo "Restore $$f into database $(DB). This REPLACES its current contents."; \
+	if [ "$(CONFIRM)" != 1 ]; then \
+		printf '%s' 'Type yes to continue: '; IFS= read -r answer || exit 1; \
+		[ "$$answer" = yes ] || { echo 'Restore cancelled.'; exit 1; }; \
+	fi; \
+	$(COMPOSE) up -d --wait db >/dev/null || exit 1; \
+	$(COMPOSE) --profile full stop api worker web api-prod worker-prod web-prod || exit 1; \
+	if $(COMPOSE) exec -T db psql -X -q --single-transaction -v ON_ERROR_STOP=1 \
+		-U "$(DB_USER)" -d "$(DB)" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" -f - < "$$f"; then \
+		echo "$(GREEN)Database restored from $$f$(NC)"; \
+		echo 'Portal stopped. Run make migrate-deploy, then make up (or make up-prod).'; \
+	else echo "$(RED)Restore failed; the database changes were rolled back. Portal remains stopped.$(NC)"; exit 1; fi
 
 # ============================================================================
 # TESTING & CODE QUALITY

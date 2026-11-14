@@ -8,6 +8,7 @@ import { swiftImporter, vistaEldImporter } from './ifta-spreadsheet';
 import { motiveImporter } from './motive';
 import type { Importer } from './types';
 import { wialonImporter } from './wialon';
+import { pcMilerImporter } from './pc-miler';
 
 export type { Importer } from './types';
 
@@ -23,6 +24,7 @@ export const IMPORTERS: Record<SourceFormatId, Importer> = {
   motive: motiveImporter,
   swift: swiftImporter,
   'vista-eld': vistaEldImporter,
+  'pc-miler': pcMilerImporter,
 };
 
 /**

@@ -58,6 +58,49 @@ describe('IFTA Report workbook (Swift ELD · Vista ELD)', () => {
     expect(r.trips[0].legs.map((l) => l.distance)).toEqual(['72', '1763', '389', '1205']);
   });
 
+  it.each([swiftImporter, vistaEldImporter])(
+    'sorts unsorted Excel state rows in $id output',
+    (importer) => {
+      const file = iftaReport({
+        trucks: [
+          [
+            '22',
+            [
+              ['TX', 100],
+              ['AR', 20],
+              ['OK', 50],
+            ],
+          ],
+        ],
+      });
+      const out = writeProMiles([
+        {
+          company: 'ACME',
+          unit: '22',
+          sourceFile: file.name,
+          report: importer.read(file, []),
+        },
+      ]);
+      expect(out.trips[0]).toMatchObject({
+        states: ['AR', 'OK', 'TX'],
+        totalDistance: 170,
+        beginDate: '10/1/2026',
+        endDate: '10/31/2026',
+      });
+      expect(
+        out.outputs[0].csv
+          .trimEnd()
+          .split('\n')
+          .slice(2)
+          .map((line) => line.split(',').slice(6, 8)),
+      ).toEqual([
+        ['AR', '20'],
+        ['OK', '50'],
+        ['TX', '100'],
+      ]);
+    },
+  );
+
   it('converts each truck of a file holding several on its own', () => {
     const r = read(
       iftaReport({

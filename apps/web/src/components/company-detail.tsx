@@ -4,7 +4,6 @@ import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowRightLeft, GitMerge, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
-  SOURCE_FORMATS,
   sourceName,
   type Company,
   type SourceFormatId,
@@ -39,6 +38,7 @@ import { formatDateTime } from '@/lib/format';
 import { useConfirm } from './confirm-dialog';
 import { MoveTruck } from './move-truck';
 import { fieldClass } from './sources-panel';
+import { FormatSelect } from './source-format-select';
 import { Button, buttonClass, cx } from './ui';
 
 /** busy + error around one API call; `run` resolves to its result, or undefined on failure. */
@@ -211,21 +211,16 @@ function SourceEditor({ company, onSaved }: { company: Company; onSaved: (c: Com
         {!company.source && ' None yet: the next converted file’s source is approved.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={company.source ?? ''}
-          disabled={busy}
-          onChange={(e) => void save((e.target.value || null) as SourceFormatId | null)}
-          className={cx(fieldClass(false), 'w-auto min-w-[16rem]')}
-          aria-label="Approved source"
-        >
-          <option value="">None yet — the next file’s source</option>
-          {SOURCE_FORMATS.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.label}
-              {f.available ? '' : ' (coming soon)'}
-            </option>
-          ))}
-        </select>
+        <div className="w-full max-w-md">
+          <FormatSelect
+            value={company.source ?? ''}
+            readOnly={busy}
+            invalid={false}
+            empty="None yet — the next file’s source"
+            label="Approved source"
+            onChange={(source) => void save(source ?? null)}
+          />
+        </div>
         {busy && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />}
       </div>
       {error && <p className="text-xs text-danger">{error}</p>}
