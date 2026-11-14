@@ -119,12 +119,19 @@ To keep both working, the Makefile:
 
 ## 6. Quality gate: `make ci`
 
-`make ci` runs, in Docker, exactly what `.github/workflows/ci.yml` runs (keep the two in
-lockstep):
+`.github/workflows/ci.yml` checks out the repository and invokes **`make ci` directly**.
+There is no separate host-Node pipeline to drift from local checks. A fresh checkout needs
+Docker and make; CI builds its dev images and installs dependencies from all three lockfiles.
 
-1. shared build;
-2. api: eslint, prettier, typecheck, tests (against Postgres), build;
-3. web: eslint, prettier, typecheck, tests, build.
+The 16 gates cover shared/API/web locked installs, shared build, fresh migration deployment,
+migration/schema drift, API lint/format/types/tests/build and web lint/format/types/tests/build.
+API tests run without root privileges, with a read-only checkout and writable temporary storage,
+through `docker-compose.ci.yml`. Generated PDF QA artifacts use Jest's temporary output path.
+
+CI resets only the dedicated `haulbook_ci` database. Before tests can use schema push, CI must
+successfully replay every committed migration on an empty database and verify that the result
+matches `schema.prisma`. Normal `make test-api` still uses `haulbook_test`; the working
+`haulbook` database is not reset. Dependency installs disable npm auditing per project policy.
 
 It must be green before every commit. Stop a running dev stack first (`make down`), because the
 web build writes `.next`.

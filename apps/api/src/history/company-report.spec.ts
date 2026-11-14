@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
 import { HistoryEntrySchema } from '@haulbook/shared';
 import { fixture } from '../../test/helpers/wialon-report';
 import { companyReportPdf, selectReportTrips } from './company-report';
@@ -129,8 +130,9 @@ describe('Company PDF report', () => {
     );
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(pdf.length).toBeGreaterThan(3000);
-    // Fictional test artifact only, under the git-ignored output folder.
-    mkdirSync('/workspace/output/pdf', { recursive: true });
-    writeFileSync('/workspace/output/pdf/company-report-qa.pdf', pdf);
+    // Jest supplies a per-suite temporary output folder on every platform.
+    const directory = path.join(process.env.OUTPUT_PATH!, 'pdf');
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(path.join(directory, 'company-report-qa.pdf'), pdf);
   });
 });

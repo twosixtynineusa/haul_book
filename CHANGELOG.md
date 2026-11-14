@@ -2,6 +2,15 @@
 
 Shipped work, newest first.
 
+## 2026-11-14 — Unified Docker CI and portable PDF test output
+- Fixed GitHub's PDF QA test failure: generated files now use Jest's temporary output folder
+  instead of the Docker-only `/workspace/output/pdf` path.
+- GitHub now invokes `make ci` directly. Both environments run 16 gates, including locked
+  dependency installs, fresh committed migrations, migration/schema drift and read-only-source,
+  non-root API tests. The working database is untouched; CI uses disposable `haulbook_ci`.
+- Reproduced the old PDF failure locally under the stricter test restrictions before fixing it.
+- Excluded the SQL backup directory from Docker build contexts.
+
 ## 2026-11-14 — Refreshed documentation and fictional screenshots
 - Updated README navigation, report/download descriptions, update/backup guidance and contributor links.
 - Refreshed the stack reference for stored CSVs, PDFs, fleet selection and the Reports tab.

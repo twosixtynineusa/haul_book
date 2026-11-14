@@ -10,7 +10,9 @@ import { execSync } from 'node:child_process';
  * database if it doesn't exist yet.
  *
  * Docker-first: this runs inside the api container during `make test-api` /
- * `make ci`, and against the Postgres service in GitHub Actions.
+ * `make ci`. GitHub runs the same Docker pipeline. CI first applies the complete
+ * migration chain to a fresh haulbook_ci database and checks it against the schema;
+ * ordinary make test-api runs continue to use the separate haulbook_test database.
  */
 export default function globalSetup(): void {
   const testUrl = process.env.DATABASE_URL_TEST;

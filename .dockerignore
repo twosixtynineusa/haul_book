@@ -13,6 +13,7 @@ output
 !apps/api/test/fixtures/*.csv
 *.png
 backup-*.sql
+backup/
 input
 *.xls
 *.xlsx

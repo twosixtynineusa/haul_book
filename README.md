@@ -517,7 +517,7 @@ Development is Docker-only as well: every command runs in a container through `m
 
 | Command | |
 |---|---|
-| `make ci` | Every CI check, in Docker: lint, format, typecheck, tests (including Postgres), builds. Run it before you push |
+| `make ci` | The same 16 Docker gates GitHub runs: locked installs, fresh migrations/schema drift, lint, format, types, tests and builds. Run before committing/pushing |
 | `make test-all` | API tests (Jest, against Postgres) and web tests (Vitest) |
 | `make format-api` · `make format-web` | Auto-format |
 | `make migrate NAME=x` | Create and apply a database migration after editing `apps/api/prisma/schema.prisma` |

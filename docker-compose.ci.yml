@@ -1,0 +1,12 @@
+# API tests must work without root privileges or a writable source checkout.
+# Dependency/build volumes inherited from the dev compose file remain separate mounts.
+services:
+  api:
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      HOME: /tmp
+    volumes:
+      - .:/workspace:ro

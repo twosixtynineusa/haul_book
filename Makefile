@@ -95,6 +95,28 @@ LOCKFILES := packages/shared/package-lock.json apps/api/package-lock.json apps/w
 
 .DEFAULT_GOAL := help
 
+.PHONY: ci-test-api ci-prepare ci-migrations ci-schema
+CI_COMPOSE = $(COMPOSE) -f docker-compose.yml -f docker-compose.ci.yml
+CI_DATABASE_URL := postgresql://haulbook:haulbook@db:5432/haulbook_ci
+## Tests may write only to temporary folders, never to the source checkout.
+ci-test-api:
+	$(COMPOSE) up -d --wait db
+	$(CI_COMPOSE) run --rm --no-deps -e DATABASE_URL_TEST=$(CI_DATABASE_URL) api npm test
+
+## CI provisions its own database and installs locked dependencies on every run.
+ci-prepare: output-dir input-dir
+	$(COMPOSE) build shared api web
+	$(COMPOSE) up -d --wait db
+
+ci-migrations:
+	$(COMPOSE) exec -T db dropdb -U haulbook --if-exists --force haulbook_ci
+	$(COMPOSE) exec -T db createdb -U haulbook haulbook_ci
+	$(COMPOSE) run --rm --no-deps -e DATABASE_URL=$(CI_DATABASE_URL) api npm run migrate:deploy
+
+ci-schema:
+	$(COMPOSE) run --rm --no-deps api npx prisma migrate diff \
+		--from-url $(CI_DATABASE_URL) --to-schema-datamodel prisma/schema.prisma --exit-code
+
 DEMO_COMPOSE = $(COMPOSE) -f docker-compose.yml -f docker-compose.demo.yml --profile demo
 .PHONY: demo-up demo-down
 
@@ -356,16 +378,15 @@ typecheck:
 	$(COMPOSE) run --rm --no-deps api npm run typecheck
 	$(COMPOSE) run --rm --no-deps web npm run typecheck
 
-## Mirrors every GitHub Actions gate, in Docker, so failures are caught before
-## pushing. Requires `make setup` first (dependency volumes must be seeded).
+## GitHub Actions invokes this target directly: one gate definition, all in Docker.
+## Works from a fresh checkout: build dev images, install locked deps, apply fresh migrations.
 ## Runs every gate even if earlier ones fail, then prints a pass/fail summary.
 ## Note: "web build" writes .next — stop a running dev stack first (`make down`).
-ci:
-	@$(COMPOSE) up -d --wait db >/dev/null
+ci: ci-prepare
 	@echo "$(BLUE)============================================================$(NC)"; \
 	echo "$(BLUE)  Haul Book - local CI (mirrors GitHub Actions)$(NC)"; \
 	echo "$(BLUE)============================================================$(NC)"; \
-	PASS=0; FAIL=0; TOTAL=11; RESULTS=$$(mktemp); FIXES=$$(mktemp); \
+	PASS=0; FAIL=0; TOTAL=16; RESULTS=$$(mktemp); FIXES=$$(mktemp); \
 	run_step() { \
 		N=$$1; NAME=$$2; shift 2; \
 		echo "$(YELLOW)[$$N/$$TOTAL] $$NAME$(NC)"; \
@@ -373,17 +394,22 @@ ci:
 		if [ "$$RC" -eq 0 ]; then echo "  $(GREEN)PASS$(NC)  $$NAME" >> "$$RESULTS"; PASS=$$((PASS+1)); \
 		else echo "  $(RED)FAIL$(NC)  $$NAME" >> "$$RESULTS"; echo "  $$NAME" >> "$$FIXES"; FAIL=$$((FAIL+1)); fi; \
 	}; \
-	run_step  1 "shared build"      "$(COMPOSE) run --rm --no-deps shared npm run build"; \
-	run_step  2 "api eslint"        "$(COMPOSE) run --rm --no-deps api npm run lint"; \
-	run_step  3 "api prettier"      "$(COMPOSE) run --rm --no-deps api npm run format:check"; \
-	run_step  4 "api typecheck"     "$(COMPOSE) run --rm --no-deps api npm run typecheck"; \
-	run_step  5 "api tests"         "$(COMPOSE) run --rm --no-deps api npm test"; \
-	run_step  6 "api build"         "$(COMPOSE) run --rm --no-deps api npm run build"; \
-	run_step  7 "web eslint"        "$(COMPOSE) run --rm --no-deps web npm run lint"; \
-	run_step  8 "web prettier"      "$(COMPOSE) run --rm --no-deps web npm run format:check"; \
-	run_step  9 "web typecheck"     "$(COMPOSE) run --rm --no-deps web npm run typecheck"; \
-	run_step 10 "web tests"         "$(COMPOSE) run --rm --no-deps web npm test"; \
-	run_step 11 "web build"         "$(COMPOSE) run --rm --no-deps web npm run build"; \
+	run_step  1 "shared npm ci"     "$(COMPOSE) run --rm --no-deps shared npm ci --no-audit --no-fund"; \
+	run_step  2 "shared build"      "$(COMPOSE) run --rm --no-deps shared npm run build"; \
+	run_step  3 "api npm ci"        "$(COMPOSE) run --rm --no-deps api npm ci --no-audit --no-fund"; \
+	run_step  4 "web npm ci"        "$(COMPOSE) run --rm --no-deps web npm ci --no-audit --no-fund"; \
+	run_step  5 "fresh migrations"  "$(MAKE) --no-print-directory ci-migrations"; \
+	run_step  6 "migration drift"   "$(MAKE) --no-print-directory ci-schema"; \
+	run_step  7 "api eslint"        "$(COMPOSE) run --rm --no-deps api npm run lint"; \
+	run_step  8 "api prettier"      "$(COMPOSE) run --rm --no-deps api npm run format:check"; \
+	run_step  9 "api typecheck"     "$(COMPOSE) run --rm --no-deps api npm run typecheck"; \
+	run_step 10 "api tests (read-only source)" "$(MAKE) --no-print-directory ci-test-api"; \
+	run_step 11 "api build"         "$(COMPOSE) run --rm --no-deps api npm run build"; \
+	run_step 12 "web eslint"        "$(COMPOSE) run --rm --no-deps web npm run lint"; \
+	run_step 13 "web prettier"      "$(COMPOSE) run --rm --no-deps web npm run format:check"; \
+	run_step 14 "web typecheck"     "$(COMPOSE) run --rm --no-deps web npm run typecheck"; \
+	run_step 15 "web tests"         "$(COMPOSE) run --rm --no-deps web npm test"; \
+	run_step 16 "web build"         "$(COMPOSE) run --rm --no-deps web npm run build"; \
 	echo ""; \
 	echo "$(BLUE)============================================================$(NC)"; \
 	echo "$(BLUE)  Summary: $$PASS/$$TOTAL passed, $$FAIL failed$(NC)"; \

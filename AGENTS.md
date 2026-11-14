@@ -65,6 +65,9 @@ apps/web/          Next.js 15, proxying /api/v1/* to the api: Dashboard (src/com
   directly** — only `make <target>`. Missing a target? Add it to the Makefile first.
 - **`make ci` must be green before any commit.** It runs every gate in `.github/workflows/ci.yml` (keep
   the two in lockstep). Stop a running dev stack first (`make down`), since `web build` writes `.next`.
+  GitHub calls `make ci` directly. Its 16 gates include locked installs, fresh migrations and
+  schema drift against disposable `haulbook_ci`, plus non-root API tests with read-only source.
+  Test artifacts must use temporary output paths, never hard-coded `/workspace` locations.
 - **No security scanners** (npm audit, OSV, Semgrep, Gitleaks, Trivy, Hadolint) by the owner's
   decision (2026-11-07): the app only ever runs locally, and it is open source. Don't add them back.
 - **Windows: Git Bash (native GNU make, with or without WSL 2) or WSL 2 Ubuntu.** The Makefile
