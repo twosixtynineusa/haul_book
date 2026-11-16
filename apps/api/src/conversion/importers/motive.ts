@@ -54,6 +54,7 @@ const ODO_GAP = 10;
 // prettier-ignore
 const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MOTIVE_DATE_RE = /^([a-z]{3})[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})$/i;
+const MOTIVE_DAY_FIRST_DATE_RE = /^(\d{1,2})-([a-z]{3})-(\d{2}|\d{4})$/i;
 
 function headerKey(line: string): string {
   return line
@@ -63,13 +64,24 @@ function headerKey(line: string): string {
     .join(',');
 }
 
-/** `Oct 31, 2026` (Motive's own), or the ISO / US dates every importer takes. */
+/** Motive's named-month dates, or the ISO / US dates every importer takes. */
 function motiveDate(value: string, where: string): Date {
   const m = MOTIVE_DATE_RE.exec(value.trim());
-  if (m) {
-    const month = MONTH_ABBR.indexOf(m[1].toLowerCase());
-    const date = new Date(Date.UTC(Number(m[3]), month, Number(m[2])));
-    if (month >= 0 && date.getUTCDate() === Number(m[2])) return date;
+  const d = MOTIVE_DAY_FIRST_DATE_RE.exec(value.trim());
+  if (m || d) {
+    const month = MONTH_ABBR.indexOf((m ? m[1] : d![2]).toLowerCase());
+    const day = Number(m ? m[2] : d![1]);
+    const yearText = m ? m[3] : d![3];
+    // These are modern telematics exports: a short year has an explicit 2000–2099 range.
+    const year = Number(yearText) + (yearText.length === 2 ? 2000 : 0);
+    const date = new Date(Date.UTC(year, month, day));
+    if (
+      month >= 0 &&
+      date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month &&
+      date.getUTCDate() === day
+    )
+      return date;
   } else {
     const date = tryParseDate(value);
     if (date)

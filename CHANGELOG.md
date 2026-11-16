@@ -2,6 +2,13 @@
 
 Shipped work, newest first.
 
+## 2026-11-16 — Motive and Forza CSV import variants
+- Accepted Motive detail dates such as `31-Oct-26`, including strict calendar validation and
+  explicit 2000–2099 handling for two-digit years.
+- Accepted Forza spreadsheet exports with empty trailing CSV columns, preserving the detected
+  company and truck number without including padding in their names.
+- Added fictional regression fixtures and versioned both source contracts.
+
 ## 2026-11-14 — Unified Docker CI and portable PDF test output
 - Fixed GitHub's PDF QA test failure: generated files now use Jest's temporary output folder
   instead of the Docker-only `/workspace/output/pdf` path.

@@ -123,6 +123,37 @@ describe('Motive IFTA trip report — Begin Odo', () => {
 });
 
 describe('Motive IFTA trip report — variations', () => {
+  it('reads day-month-short-year exports without combining vehicles or changing their dates', () => {
+    const file = { name: 'detail.csv', bytes: fixture('motive_day_month_year.csv') };
+    expect(detectFormats(file)).toEqual(['motive']);
+    const r = read(file);
+    expect(r.trucks?.map((t) => t.unit)).toEqual(['Truck 07', 'Truck 08']);
+    const trips = r.trucks!.flatMap((t) => t.trips);
+    expect(trips.map((t) => t.odometer)).toEqual([
+      { begin: 100, end: 130 },
+      { begin: 200, end: 216 },
+    ]);
+    expect(
+      trips.map((t) => t.legs.map((l) => [l.state, l.begin.toISOString(), l.distance])),
+    ).toEqual([
+      [
+        ['OK', '2026-10-30T00:00:00.000Z', '10'],
+        ['TX', '2026-10-31T00:00:00.000Z', '20'],
+      ],
+      [['OH', '2026-11-01T00:00:00.000Z', '16']],
+    ]);
+  });
+
+  it.each([
+    ['1-Jan-00', '2000-01-01'],
+    ['29-fEb-24', '2024-02-29'],
+    ['31-Dec-99', '2099-12-31'],
+    ['31-Oct-2026', '2026-10-31'],
+  ])('reads %s as %s in UTC', (date, iso) => {
+    const r = read(report([row(date, '9', 'Texas', '1')]));
+    expect(r.trips[0].legs[0].begin.toISOString()).toBe(`${iso}T00:00:00.000Z`);
+  });
+
   it('reads one vehicle as the unit #, and accepts CRLF and km', () => {
     const file = report(
       [row('Oct 2, 2026', 'T-12', 'Ohio', '10.40', '100', '110')],
@@ -158,6 +189,9 @@ describe('Motive IFTA trip report — variations', () => {
     [report([row('Oct 2, 2026', '9', 'Narnia', '1')]), /unknown state\/province "Narnia"/],
     [report([row('Oct 2, 2026', '9', 'Texas', 'lots')]), /unrecognised distance "lots"/],
     [report([row('Feb 30, 2026', '9', 'Texas', '1')]), /unrecognised date "Feb 30, 2026"/],
+    [report([row('29-Feb-26', '9', 'Texas', '1')]), /unrecognised date/],
+    [report([row('32-Oct-26', '9', 'Texas', '1')]), /unrecognised date/],
+    [report([row('31-Abc-26', '9', 'Texas', '1')]), /unrecognised date/],
     [report([row('Oct 2, 2026', '9', 'Texas', '1', 'n/a', '5')]), /unrecognised odometer "n\/a"/],
   ])('refuses a broken file with a reason (%#)', (file, reason) => {
     expect(() => read(file)).toThrow(ConversionError);

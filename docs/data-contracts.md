@@ -302,7 +302,12 @@ trip. Exact CSV snapshots, exported state-leg detail, recovery and company PDF r
 
 ---
 
-## 5. Motive exports: trip report detail and distance summary — v2  *(read in)*
+## 5. Motive exports: trip report detail and distance summary — v3  *(read in)*
+
+> **v3 (2026-11-16):** also accepts `D-Mon-YY` and `D-Mon-YYYY` detail dates, with
+> two-digit years explicitly interpreted as 2000–2099. Existing date formats and output stay
+> unchanged; invalid calendar dates are still refused. Regression fixture:
+> `apps/api/test/fixtures/motive_day_month_year.csv` (fictional, two trucks).
 
 - **Status (2026-11-07):** six real Motive trip reports (October 2026, one holding two trucks)
   convert. The only warning is a real one: a truck's odometer moving with no state rows for a
@@ -333,7 +338,10 @@ trip. Exact CSV snapshots, exported state-leg detail, recovery and company PDF r
   "Oct 14, 2026",31,Idaho,54.99,"1,206,093","1,206,148",No,43.5872103,-116.5636208,43.6150186,-116.2023137
   ```
 
-  - Dates are `Mon D, YYYY`, quoted; odometers in whole miles with thousands separators, quoted.
+  - Dates are `Mon D, YYYY`, quoted, or `D-Mon-YY` / `D-Mon-YYYY` (e.g. `31-Oct-26`).
+    Month names are case-insensitive; two-digit years mean 2000–2099. ISO/US dates are also
+    accepted. Dates are validated and stored as UTC calendar days. Odometers are whole miles
+    with thousands separators, quoted.
 - **Detection:** the header starts `Date,Vehicle,Jurisdiction,Distance (mi|km),Odometer Start,
   Odometer End`.
 - **Trips:** each vehicle's rows, in odometer order, make **one trip per month**, from its first to
@@ -430,7 +438,12 @@ trip. Exact CSV snapshots, exported state-leg detail, recovery and company PDF r
 
 ---
 
-## 7. Forza ELD "IFTA Mileage by State" — v1 *(read in)*
+## 7. Forza ELD "IFTA Mileage by State" — v2 *(read in)*
+
+> **v2 (2026-11-16):** accepts empty trailing CSV columns on metadata, header and state
+> rows, as emitted by spreadsheet exports. Only blank padding is ignored; nonempty header
+> columns still fail detection. Existing company, truck, period and mileage rules are unchanged.
+> Regression fixture: `apps/api/test/fixtures/forza_ifta_padded.csv` (fictional).
 
 - **Source/id:** Forza ELD (`forza-eld`). Verified against three local exports on 2026-11-11;
   actual FuelTaxOnline import remains an owner check (MANUAL_TODO §C).

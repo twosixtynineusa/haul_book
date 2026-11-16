@@ -34,6 +34,15 @@ describe('Forza ELD', () => {
     ).toBeNull();
     expect(forzaEldImporter.read(changed('07,VOLVO', ',VOLVO'), []).detectedUnit).toBeNull();
   });
+  it('accepts empty trailing columns in spreadsheet-exported metadata, headers and state rows', () => {
+    const file = {
+      name: 'padded.csv',
+      bytes: Buffer.from(fixture('forza_ifta_padded.csv').toString().replace(/\n/g, '\r\n')),
+    };
+    expect(detectFormats(file)).toEqual(['forza-eld']);
+    expect(forzaEldImporter.read(file, [])).toEqual(forzaEldImporter.read(sample, []));
+    expect(forzaEldImporter.detect(changed('State,Miles', 'State,Miles,Unexpected'))).toBe(false);
+  });
   it.each([
     ['10/31/2026', '02/30/2026', /unrecognised date/],
     ['10/31/2026', '09/30/2026', /ends before/],

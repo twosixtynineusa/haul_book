@@ -18,7 +18,8 @@ const lines = (file: UploadedFile) =>
   decodeText(file.bytes)
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    // Spreadsheet exports pad metadata and shorter rows to the vehicle table's width.
+    .map((l) => l.trim().replace(/(?:,\s*)+$/, ''))
     .filter(Boolean);
 
 function detect(file: UploadedFile): boolean {

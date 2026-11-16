@@ -1,0 +1,4 @@
+Date,Vehicle,Jurisdiction,Distance (mi),Odometer Start,Odometer End,Manual Odo Edit,Latitude Start,Longitude Start,Latitude End,Longitude End
+31-Oct-26,Truck 07,Texas,20.25,110,130,No,1,2,3,4
+30-Oct-26,Truck 07,Oklahoma,10.25,100,110,No,1,2,3,4
+01-Nov-26,Truck 08,Ohio,15.50,200,216,No,1,2,3,4
