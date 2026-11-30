@@ -1,0 +1,14 @@
+Stop,Leg Miles,Total Miles,Leg Cost,Total Cost,Leg Hours,Total Hours,Leg Est.GHG,Total Est.GHG
+"Springfield, IL , US",0,0,$0.00,$0.00,0:00,0:00,0.0,0.0
+"1 Gary, IN 46402 , US",165.3,165.3,$310.50,$310.50,3:12,3:12,531.9,531.9
+"2 Toledo, OH 43604 , US",209.7,375.0,$394.20,$704.70,4:05,7:17,675.1,1207.0
+"3 Springfield, IL , US",375.0,750.0,$704.70,$1409.40,7:17,14:34,1207.0,2414.0
+
+
+State/Country,Total,Toll,Freeway,Ferry,Loaded,Empty
+IL,142.5,0.0,142.5,0.0,142.5,0.0
+IN,214.8,12.3,202.5,0.0,214.8,0.0
+OH,392.7,0.0,392.7,0.0,392.7,0.0
+US,750.0,12.3,737.7,0.0,750.0,0.0
+TOTAL,750.0,12.3,737.7,0.0,750.0,0.0
+

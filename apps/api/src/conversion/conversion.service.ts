@@ -351,7 +351,7 @@ export class ConversionService implements OnModuleInit {
         source.error = `${sourceFormat(reader).label} files can't be converted yet — that importer is still to be built.`;
         continue;
       }
-      reads[i] = this.read(file, reader, choice, source);
+      reads[i] = await this.read(file, reader, choice, source);
     }
 
     this.fromFolders(sources, hints, canonical);
@@ -377,7 +377,7 @@ export class ConversionService implements OnModuleInit {
       if (reads[i] || s.error || s.format || s.formatOptions.length > 0) continue;
       if (!source || !sourceFormat(source).available) continue;
       const attempt = { ...s };
-      const read = this.read(files[i], source, choices[i] ?? {}, attempt);
+      const read = await this.read(files[i], source, choices[i] ?? {}, attempt);
       if (!read) continue; // It isn't that format either: the user picks.
       Object.assign(s, attempt, { format: source, formatDetected: true });
       reads[i] = read;
@@ -461,18 +461,19 @@ export class ConversionService implements OnModuleInit {
    * Reads one file as `format` into `source` (its company, unit #s, period); null with
    * `source.error` set when the importer refuses it.
    */
-  private read(
+  private async read(
     file: UploadedFile,
     format: SourceFormatId,
     choice: SourceChoice,
     source: SourceFile,
-  ): Read | null {
+  ): Promise<Read | null> {
     const warnings: string[] = [];
     let report: SourceReport;
     try {
-      report = IMPORTERS[format].read(file, warnings, {
+      const result: SourceReport | Promise<SourceReport> = IMPORTERS[format].read(file, warnings, {
         ...(choice.period ? { period: fromPeriod(choice.period) } : {}),
       });
+      report = await result;
     } catch (e) {
       if (!(e instanceof ConversionError)) throw e;
       source.error = e.message;

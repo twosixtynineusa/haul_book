@@ -21,7 +21,8 @@ apps/api/          NestJS:
   src/conversion/importers/   one Importer per source format (detect + read) — wialon.ts,
                               ifta-mileage-by-state.ts (Bellfam ELD + HOS 247 + Quick E Logs),
                               forza-eld.ts, big-road.ts, ezlogz.ts, motive.ts,
-                              ifta-spreadsheet.ts (Swift ELD + Vista ELD, .xls)
+                              ifta-spreadsheet.ts (Swift ELD + Vista ELD, .xls),
+                              pc-miler.ts, onestep-gps.ts (PDF)
   src/conversion/xls.ts       in-house reader for legacy Excel .xls (OLE2 + BIFF8): cell values only
   src/conversion/promiles.ts  ProMiles writer (pure): trucks → one CSV per company
   src/conversion/conversion.service.ts  detect → read → company/unit → preview / save + name files

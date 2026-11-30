@@ -18,7 +18,7 @@ describe('mergeFiles', () => {
     const { files, rejected } = mergeFiles([], [f('shot.png'), f('big.csv', MAX_UPLOAD_BYTES + 1)]);
     expect(files).toEqual([]);
     expect(rejected).toEqual([
-      'shot.png: only .csv, .xlsx, .xls files are accepted',
+      'shot.png: only .csv, .xlsx, .xls, .txt, .pdf files are accepted',
       'big.csv: larger than 2 MB',
     ]);
   });

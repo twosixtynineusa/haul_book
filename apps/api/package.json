@@ -35,6 +35,7 @@
     "@prisma/client": "^6.19.2",
     "bullmq": "^5.80.5",
     "csv-parse": "^7.0.2",
+    "pdf-parse": "^1.1.1",
     "pdfkit": "^0.17.2",
     "prisma": "^6.19.2",
     "reflect-metadata": "^0.2.2",

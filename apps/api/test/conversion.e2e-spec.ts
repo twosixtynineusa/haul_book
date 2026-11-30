@@ -160,12 +160,12 @@ describe('Conversions (e2e)', () => {
     return req;
   };
 
-  it('refuses the PC Miler placeholder without converting or writing files', async () => {
+  it('refuses a Wialon file forced to PC Miler format', async () => {
     const preview = await post('/api/v1/conversions/preview', [
       { format: 'pc-miler', company: COMPANY },
     ]).expect(200);
     expect(preview.body.ready).toBe(false);
-    expect(preview.body.files[0].error).toContain("can't be converted yet");
+    expect(preview.body.files[0].error).toBeTruthy();
     await post('/api/v1/conversions', [{ format: 'pc-miler', company: COMPANY }]).expect(400);
     expect(fs.readdirSync(OUTPUT)).toEqual([]);
   });
@@ -666,9 +666,9 @@ describe('Conversions (e2e)', () => {
     const none = await request(server()).post('/api/v1/conversions').expect(400);
     expect(none.body.message).toMatch(/at least one/);
 
-    const txt = await post('/api/v1/conversions/preview', [], [[RAW.bytes, 'export.txt']]);
-    expect(txt.status).toBe(400);
-    expect(txt.body.message).toMatch(/only \.csv, \.xlsx, \.xls/);
+    const png = await post('/api/v1/conversions/preview', [], [[RAW.bytes, 'export.png']]);
+    expect(png.status).toBe(400);
+    expect(png.body.message).toMatch(/only \.csv, \.xlsx, \.xls, \.txt, \.pdf/);
 
     const format = await post('/api/v1/conversions/preview', [{ format: 'samsara' } as never]);
     expect(format.status).toBe(400);

@@ -8,6 +8,7 @@ import { swiftImporter, vistaEldImporter } from './ifta-spreadsheet';
 import { motiveImporter } from './motive';
 import type { Importer } from './types';
 import { wialonImporter } from './wialon';
+import { oneStepGpsImporter } from './onestep-gps';
 import { pcMilerImporter } from './pc-miler';
 
 export type { Importer } from './types';
@@ -25,6 +26,7 @@ export const IMPORTERS: Record<SourceFormatId, Importer> = {
   swift: swiftImporter,
   'vista-eld': vistaEldImporter,
   'pc-miler': pcMilerImporter,
+  'onestep-gps': oneStepGpsImporter,
 };
 
 /**

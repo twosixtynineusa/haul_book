@@ -23,9 +23,8 @@
 | 6 | "IFTA Report" Excel workbook (.xls): Swift ELD and Vista ELD (same layout) | read in | `importers/ifta-spreadsheet.ts` (+ `conversion/xls.ts`) |
 | 7 | Forza ELD "IFTA Mileage by State" (CSV) | read in | `importers/forza-eld.ts` |
 | 8 | Big Road "Vehicle Mileage" (.xls) | read in | `importers/big-road.ts` (+ `conversion/xls.ts`) |
-
-**PC Miler placeholder (2026-11-13):** `pc-miler` is registered with `available: false`.
-Its detector never matches files and conversion is refused. No external layout is defined yet.
+| 9 | PC Miler "State/Country Report" (CSV or TXT) | read in | `importers/pc-miler.ts` |
+| 10 | OneStep GPS "IFTA Report" (PDF) | read in | `importers/onestep-gps.ts` |
 
 **Format detection:** each uploaded file is offered to every built importer's `detect()` (cheap
 header sniffing on the raw bytes). One match is used. Several (a layout two sources share) are
@@ -501,6 +500,86 @@ trip. Exact CSV snapshots, exported state-leg detail, recovery and company PDF r
 - **Output:** each truck remains separate, with its own saved/confirmed ProMiles unit #.
   State miles round half up; `Total (mi)` is retained for the writer's total cross-check.
   No source odometer is supplied. Golden single-truck output: `promiles_expected_big_road_oct2026.csv`.
+
+---
+
+### §9 — PC Miler "State/Country Report" (CSV or TXT)
+
+**Contract version:** 1 (2026-11-30)
+**Importer:** `importers/pc-miler.ts`
+
+Two export variants from PC*MILER:
+
+**CSV variant** (`stateCountryDistances*.csv`): comma-separated stop-by-stop routing data
+followed by a blank line and a State/Country summary table:
+
+    Stop,Leg Miles,Total Miles,Leg Cost,Total Cost,Leg Hours,Total Hours,Leg Est.GHG,Total Est.GHG
+    "Springfield, IL , US",0,0,$0.00,$0.00,0:00,0:00,0.0,0.0
+    …
+
+    State/Country,Total,Toll,Freeway,Ferry,Loaded,Empty
+    IL,142.5,0.0,142.5,0.0,142.5,0.0
+    IN,214.8,12.3,202.5,0.0,214.8,0.0
+    OH,392.7,0.0,392.7,0.0,392.7,0.0
+    US,750.0,12.3,737.7,0.0,750.0,0.0
+    TOTAL,750.0,12.3,737.7,0.0,750.0,0.0
+
+States are 2-letter codes, one row each (already aggregated). The `US` and `TOTAL` rows are
+ignored. The stop-by-stop section above is ignored; only the State/Country summary matters.
+
+**TXT variant** (`Route * State-Country.txt`): tab-delimited, starts with
+`PC*MILER State/Country Report`. Same summary table at the bottom, but a state can appear
+more than once (each pass is listed separately) — the importer sums them.
+
+- **Detection:** CSV: `State/Country,Total,Toll` header anywhere in the first 8 KB. TXT:
+  line starting with `PC*MILER`.
+- **Company/unit/period:** none in either variant. The file produces one dateless trip
+  (`needsPeriod`); the user supplies the period, and company + unit come from the portal
+  or the input subfolder. Each truck gets one trip covering the confirmed period.
+- **Output:** one leg per state, whole miles (half up). State/Country "Total" column, stripped
+  of commas. Golden output: `promiles_expected_pc_miler_oct2026.csv`.
+
+---
+
+### §10 — OneStep GPS "IFTA Report" (PDF)
+
+**Contract version:** 1 (2026-11-30)
+**Importer:** `importers/onestep-gps.ts`
+
+PDF export from OneStep GPS, two layout variants. Text is extracted with `pdf-parse`.
+
+**Layout A** (per-truck combined mileage + fuel report):
+
+    Vyrado Logistics LLC  Truck #  1  Month  Oct  Year  2026
+    State  Roads  State Miles
+    Or  84  181
+    Wa  90  295
+    …
+    TransactionPOSDate  LocationCity  …
+
+Company, truck #, month and year are in the header line. State codes are mixed-case
+abbreviations (Or, Wa, Az, CA, OR, WA); `I'd` is a known PDF rendering artefact for ID.
+The Roads column is ignored; State Miles is the mileage for ProMiles.
+
+**Layout B** (standalone IFTA Report with OneStepGPS branding):
+
+    IFTA Report
+    Start Time: 10/01/2026 12:00:00 AM PDT
+    End Time: 11/01/2026 12:00:00 AM PDT
+    Colorado (mi): 302.8
+    …
+    Device  258
+    Total Distance (mi)  12723.5
+
+Full state names with `(mi):` suffix. The device number is the unit #. Period from
+Start/End Time. No company in this layout.
+
+- **Detection:** file extension `.pdf`, plus raw bytes checked for `Truck #…Month…Year`
+  pattern or `IFTA Report` + `Device` markers.
+- **Company/unit/period:** Layout A has all three (company, truck #, month/year from header).
+  Layout B has unit # (Device) and period (Start/End Time) but no company.
+  When period is found, `needsPeriod` is false; otherwise the user supplies it.
+- **Output:** one leg per state, whole miles (half up). No source odometer.
 
 ## Change management
 

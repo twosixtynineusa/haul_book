@@ -68,7 +68,7 @@ export function Dropzone({
       <input
         ref={input}
         type="file"
-        accept={[...ACCEPTED_EXTENSIONS, 'text/csv'].join(',')}
+        accept={[...ACCEPTED_EXTENSIONS, 'text/csv', 'text/plain', 'application/pdf'].join(',')}
         multiple
         hidden
         onChange={(e) => {

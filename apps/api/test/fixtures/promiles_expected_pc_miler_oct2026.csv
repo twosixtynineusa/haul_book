@@ -1,0 +1,5 @@
+###TRIPSUMMARY2,,,,,,,,,,,
+Unit#,Begin Date,End date,Begin Odo,D(istance) or O(dometer),M(iles) or K(ilometers),State,Distance or Odometer,Toll Distance,Empty(Y/N),Off Road(Y/N),"Permitting (None, IFTA, Mile, Both)"
+7,10/1/2026,10/31/2026,1,D,M,IL,143,0,n,n,
+,,,,,,IN,215,0,n,n,
+,,,,,,OH,393,0,n,n,

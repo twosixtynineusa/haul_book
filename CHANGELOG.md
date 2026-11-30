@@ -2,6 +2,19 @@
 
 Shipped work, newest first.
 
+## 2026-11-30 — PC Miler and OneStep GPS importers
+- Added **PC Miler** importer (`pc-miler`): reads State/Country summary from both CSV
+  (`stateCountryDistances*.csv`) and TXT (`Route * State-Country.txt`) PC*MILER exports.
+  Aggregates duplicate states in the TXT variant. No company, unit or period in the file —
+  the user supplies them. Upgraded from placeholder to fully available.
+- Added **OneStep GPS** importer (`onestep-gps`): reads IFTA mileage data from PDF exports
+  using `pdf-parse` text extraction. Handles two layout variants — the per-truck combined
+  report (company, truck #, month/year in header) and the standalone IFTA Report (device #
+  and date range). Handles the `I'd` → ID PDF rendering artefact.
+- Added `.txt` and `.pdf` to accepted file extensions (dropzone, API upload, inbox scanner).
+- Made `Importer.read()` accept async returns for PDF-based importers.
+- Added fictional fixtures and specs for both importers; versioned data contracts (§9, §10).
+
 ## 2026-11-16 — Motive and Forza CSV import variants
 - Accepted Motive detail dates such as `31-Oct-26`, including strict calendar validation and
   explicit 2000–2099 handling for two-digit years.

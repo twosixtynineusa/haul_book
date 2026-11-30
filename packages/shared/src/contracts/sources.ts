@@ -18,7 +18,8 @@ export const SOURCE_FORMATS = [
   { id: 'motive', label: 'Motive — IFTA Trip Report or Distance Summary', available: true },
   { id: 'swift', label: 'Swift ELD — IFTA Report (Excel)', available: true },
   { id: 'vista-eld', label: 'Vista ELD — IFTA Report (Excel)', available: true },
-  { id: 'pc-miler', label: 'PC Miler — Coming soon', available: false },
+  { id: 'pc-miler', label: 'PC Miler — State/Country Report', available: true },
+  { id: 'onestep-gps', label: 'OneStep GPS — IFTA Report (PDF)', available: true },
 ] as const;
 
 export const SourceFormatIdSchema = z.enum([
@@ -33,6 +34,7 @@ export const SourceFormatIdSchema = z.enum([
   'swift',
   'vista-eld',
   'pc-miler',
+  'onestep-gps',
 ]);
 export type SourceFormatId = z.infer<typeof SourceFormatIdSchema>;
 
@@ -41,7 +43,7 @@ export function sourceFormat(id: SourceFormatId) {
 }
 
 /** File types the dropzone and API accept (Swift ELD and Vista ELD export legacy Excel .xls). */
-export const ACCEPTED_EXTENSIONS = ['.csv', '.xlsx', '.xls'] as const;
+export const ACCEPTED_EXTENSIONS = ['.csv', '.xlsx', '.xls', '.txt', '.pdf'] as const;
 
 export const CompanyNameSchema = z.string().trim().min(1, 'Company name is required').max(100);
 export const UnitNumberSchema = z

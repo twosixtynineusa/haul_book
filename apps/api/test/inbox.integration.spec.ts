@@ -803,7 +803,7 @@ describeDb('Inbox — watched input folder (Postgres integration)', () => {
     drop(RAW_NAME);
     drop('report.csv.crdownload');
     drop('.hidden.csv');
-    drop('notes.txt', Buffer.from('hi'));
+    drop('notes.docx', Buffer.from('hi'));
     drop(`archive/${TODAY}/old.csv`);
     expect(await inbox.scan()).toMatchObject({ found: 1 });
 

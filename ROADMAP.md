@@ -4,13 +4,7 @@
 >
 > **Last groomed:** 2026-11-14
 
-Only the two placeholders below are planned; both are deferred until their formats are defined.
-
-## Coming soon — PC Miler
-
-- **PC Miler importer:** currently a disabled source-menu placeholder, with no file layout
-  implemented. Choose the exact export and obtain its specification/sample when scheduling
-  the work; then add fictional fixtures, parser tests and a versioned data contract.
+Only the placeholder below is planned; deferred until its format is defined.
 
 ## Coming soon — fuel purchases import
 
