@@ -13,6 +13,7 @@ import { getTruck, listCompanies } from '@/lib/api';
 import { ConvertedReports } from './converted-reports';
 import { fieldClass } from './sources-panel';
 import { Alert, Button, Card } from './ui';
+import { MonthPicker } from './month-picker';
 
 export function MileageReportsPage({
   companyId,
@@ -214,37 +215,14 @@ export function MileageReportsPage({
               </select>
             </label>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs font-medium">
-              From
-              <input
-                type="date"
-                value={from}
-                max={to || undefined}
-                onChange={(e) => setFrom(e.target.value)}
-                className={fieldClass(false)}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              Through
-              <input
-                type="date"
-                value={to}
-                min={from || undefined}
-                onChange={(e) => setTo(e.target.value)}
-                className={fieldClass(false)}
-              />
-            </label>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setFrom('');
-                setTo('');
-              }}
-            >
-              All dates
-            </Button>
-          </div>
+          <MonthPicker
+            from={from}
+            to={to}
+            onChange={(f, t) => {
+              setFrom(f);
+              setTo(t);
+            }}
+          />
           <p className="text-xs text-muted-foreground">
             Only complete trips inside these dates are included. Repeated conversions of the same
             truck and period use the latest version. Reports below are grouped by trip start month.
